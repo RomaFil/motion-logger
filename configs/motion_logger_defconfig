@@ -45,6 +45,11 @@ BR2_PACKAGE_WPA_SUPPLICANT_NL80211=y
 BR2_PACKAGE_WPA_SUPPLICANT_CLI=y
 # iw: вимкнути енергозбереження wlan0 (brcmfmac вмикає його сам, плата тоді не відповідає на ARP) і читати сигнал
 BR2_PACKAGE_IW=y
+# WireGuard-тунель до VPS (/etc/init.d/S42wireguard, docs/wireguard.md): сам модуль уже є в ядрі Pi (CONFIG_WIREGUARD=m у
+# bcm2712_defconfig, дубль у linux.fragment), потрібні лише wg (wireguard-tools) і справжній ip (iproute2): BusyBox ip не вміє
+# `ip link add ... type wireguard`. Ключі й адреси не в rootfs і не в git: файл wireguard.txt на розділі boot.
+BR2_PACKAGE_WIREGUARD_TOOLS=y
+BR2_PACKAGE_IPROUTE2=y
 # Діагностичні утиліти (i2cdetect, gpiodetect, gpioinfo); лише для навчального образу: викладач 22.10.2026 радив
 # прибрати їх із продуктового (крок G0 трекера)
 BR2_PACKAGE_I2C_TOOLS=y

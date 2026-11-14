@@ -1,0 +1,215 @@
+#!/bin/sh
+# WireGuard-тунель плати до VPS (BusyBox init викликає S* скрипти з аргументом start / stop).
+# Навіщо: плата в мережі села/дому/на показі отримує закритий канал до сервера (10.0.0.0/24), по якому її видно
+# з будь-якої мережі, де є WireGuard (дашборд: python -m motion_dashboard --ssh root@10.0.0.5).
+#
+# ГОЛОВНЕ ПРАВИЛО: тунель потрібен лише тоді, коли є інтернет, і НІКОЛИ не заважає плати працювати без нього.
+#   * start нічого не чекає в мережі: створює інтерфейс, налаштовує пір і йде; усе, що залежить від мережі, робить
+#     фоновий наглядач (відлік часу, повтори). Без інтернету наглядач лише тихо повторює спроби.
+#   * endpoint задається IP-адресою, DNS не потрібен.
+#   * S99motion_logger (лог, фільтр руху, світлодіоди) від цього скрипта не залежить і стартує незалежно від результату.
+#   * Помилка налаштування тунелю не повертає ненульовий код (завантаження не зупиняється).
+#
+# Конфіг НЕ в образі й НЕ в git: /boot/wireguard.txt на FAT-розділі картки (зразок: board/motion_logger/wireguard.txt.example,
+# опис: docs/wireguard.md). Нема файла чи в ньому нема ключів SERVER_PUBLIC_KEY, ENDPOINT, ADDRESS: тунель вимкнений.
+# Приватний ключ: з рядка PRIVATE_KEY (він після імпорту ВИДАЛЯЄТЬСЯ з картки) або генерується на платі; живе лише в
+# /data/wireguard/private.key (0600). Публічний ключ плати пишеться в /boot/wireguard-public.txt (видно з Windows).
+#
+# Годинник: Pi 5 без батарейки на старті показує 1970 р., а WireGuard відкидає handshake з міткою часу меншою за попередню
+# від цього піра. Тому наглядач не штурмує сервер, поки час не став розумним (NTP), і щойно став, "штовхає" тунель.
+# Пишемо на POSIX sh: на платі це BusyBox ash.
+NAME=wireguard
+IFACE=wg0
+BOOT_DEV=/dev/mmcblk0p1
+BOOT_DIR=/boot
+CONF_SRC=$BOOT_DIR/wireguard.txt
+PUB_OUT=$BOOT_DIR/wireguard-public.txt
+KEY_DIR=/data/wireguard
+KEY_FILE=$KEY_DIR/private.key
+SUP_PID=/run/wireguard.supervisor.pid
+LOG=/run/wireguard.log
+# Перевіряти тунель раз на стільки секунд; handshake старіший за STALE_S (при keepalive 25 с це збій) вважається втраченим.
+CHECK_EVERY=30
+STALE_S=180
+# Час, раніший за цей (2026-01-01), вважаємо несинхронізованим годинником.
+MIN_SANE_TIME=1767225600
+
+# Значення ключа з wireguard.txt (перший збіг, без CR від Windows-редактора).
+key() {
+	sed -n "s/^$1=//p" "$CONF_SRC" 2>/dev/null | head -n 1 | tr -d '\r'
+}
+
+log() {
+	echo "$(date +%H:%M:%S) $NAME: $*" >>"$LOG"
+}
+
+mount_boot() {
+	mountpoint -q "$BOOT_DIR" && return 0
+	mkdir -p "$BOOT_DIR"
+	mount -t vfat -o rw,noatime,sync "$BOOT_DEV" "$BOOT_DIR"
+}
+
+# Створює ключ плати (з PRIVATE_KEY у файлі або новий), кладе публічний ключ на картку. 0 = ключ готовий.
+prepare_key() {
+	mkdir -p "$KEY_DIR" 2>/dev/null && chmod 700 "$KEY_DIR" 2>/dev/null || return 1
+	if [ ! -s "$KEY_FILE" ]; then
+		given=$(key PRIVATE_KEY)
+		umask 077
+		if [ -n "$given" ]; then
+			printf '%s\n' "$given" >"$KEY_FILE" || return 1
+			# Ключ не має лишатись відкритим текстом на знімній картці.
+			sed -i '/^PRIVATE_KEY=/d' "$CONF_SRC" 2>/dev/null
+			log "приватний ключ імпортовано з $CONF_SRC і видалено з картки"
+		else
+			wg genkey >"$KEY_FILE" || return 1
+			log "згенеровано новий ключ плати"
+		fi
+	fi
+	chmod 600 "$KEY_FILE"
+	pub=$(wg pubkey <"$KEY_FILE") || return 1
+	printf 'PUBLIC_KEY=%s\nADDRESS=%s\n' "$pub" "$(key ADDRESS)" >"$PUB_OUT" 2>/dev/null
+	return 0
+}
+
+# Налаштовує інтерфейс і пір. Нічого не чекає в мережі. 0 = готово.
+setup_iface() {
+	address=$(key ADDRESS)
+	server_pub=$(key SERVER_PUBLIC_KEY)
+	endpoint=$(key ENDPOINT)
+	allowed=$(key ALLOWED_IPS)
+	[ -n "$allowed" ] || allowed=10.0.0.0/24
+	keepalive=$(key KEEPALIVE)
+	[ -n "$keepalive" ] || keepalive=25
+
+	modprobe wireguard 2>/dev/null
+	ip link show "$IFACE" >/dev/null 2>&1 || ip link add dev "$IFACE" type wireguard || return 1
+	wg set "$IFACE" private-key "$KEY_FILE" peer "$server_pub" endpoint "$endpoint" \
+		allowed-ips "$allowed" persistent-keepalive "$keepalive" || return 1
+	ip addr show dev "$IFACE" 2>/dev/null | grep -q " ${address%%/*}/" || ip addr add "$address" dev "$IFACE" || return 1
+	ip link set up dev "$IFACE" || return 1
+	# Маршрут у підмережу тунелю додається з адреси інтерфейсу; для іншого ALLOWED_IPS додаємо явно (не 0.0.0.0/0: не чіпаємо
+	# маршрут за замовчуванням, інакше без тунелю плата втратила б інтернет-доступ).
+	case "$allowed" in
+	0.0.0.0/0 | ::/0) log "ALLOWED_IPS=$allowed ігнорую: тунель не повинен забирати весь трафік плати" ;;
+	*) ip route replace "$allowed" dev "$IFACE" 2>/dev/null ;;
+	esac
+	return 0
+}
+
+# Одна перевірка стану: коли час розумний, а handshake нема або застарів, "штовхаємо" тунель. Чекає не довше кількох секунд.
+check_tunnel() {
+	now=$(date +%s)
+	if [ "$now" -lt "$MIN_SANE_TIME" ]; then
+		[ "$LAST_STATE" = clock ] || log "годинник ще не синхронізований, чекаю NTP"
+		LAST_STATE=clock
+		return 0
+	fi
+	server_pub=$(key SERVER_PUBLIC_KEY)
+	hs=$(wg show "$IFACE" latest-handshakes 2>/dev/null | awk -v p="$server_pub" '$1 == p {print $2}')
+	[ -n "$hs" ] || hs=0
+	if [ "$hs" -gt 0 ] && [ $((now - hs)) -le "$STALE_S" ]; then
+		[ "$LAST_STATE" = up ] || log "тунель працює (handshake $((now - hs)) с тому)"
+		LAST_STATE=up
+		return 0
+	fi
+	[ "$LAST_STATE" = down ] || log "тунелю нема (інтернету нема чи сервер недоступний), повторюю спроби"
+	LAST_STATE=down
+	# Повторне виставлення піра скидає зупинену серію спроб handshake; пінг сервера змушує одразу відправити пакет.
+	wg set "$IFACE" peer "$server_pub" endpoint "$(key ENDPOINT)" persistent-keepalive "$(key KEEPALIVE)" 2>/dev/null
+	ping -c 1 -W 2 "$(server_ip)" >/dev/null 2>&1
+	return 0
+}
+
+server_ip() {
+	ip=$(key SERVER_ADDRESS)
+	[ -n "$ip" ] && echo "$ip" || echo 10.0.0.1
+}
+
+supervise() {
+	LAST_STATE=
+	trap 'exit 0' TERM INT
+	while :; do
+		check_tunnel
+		sleep "$CHECK_EVERY" &
+		wait $!
+	done
+}
+
+configured() {
+	[ -r "$CONF_SRC" ] && [ -n "$(key SERVER_PUBLIC_KEY)" ] && [ -n "$(key ENDPOINT)" ] && [ -n "$(key ADDRESS)" ]
+}
+
+is_running() {
+	[ -f "$SUP_PID" ] && kill -0 "$(cat "$SUP_PID")" 2>/dev/null
+}
+
+start() {
+	if is_running; then
+		echo "$NAME: already running (pid $(cat "$SUP_PID"))"
+		return 0
+	fi
+	# Далі скрізь return 0: відсутність тунелю не повинна зупиняти завантаження чи запис лога.
+	mount_boot || {
+		echo "$NAME: не вдалося змонтувати $BOOT_DEV, тунель вимкнено" >&2
+		return 0
+	}
+	if ! configured; then
+		echo "$NAME: нема $CONF_SRC з SERVER_PUBLIC_KEY, ENDPOINT, ADDRESS: тунель вимкнено"
+		return 0
+	fi
+	if ! prepare_key; then
+		echo "$NAME: не вдалося підготувати ключ ($KEY_DIR), тунель вимкнено" >&2
+		return 0
+	fi
+	if ! setup_iface; then
+		echo "$NAME: не вдалося налаштувати $IFACE (модуль wireguard? див. $LOG), тунель вимкнено" >&2
+		log "setup_iface не вдався"
+		return 0
+	fi
+	# Фоновий наглядач: переживає return з start (init не чекає); весь вивід у $LOG (tmpfs).
+	supervise >>"$LOG" 2>&1 </dev/null &
+	echo $! >"$SUP_PID"
+	echo "$NAME: started ($IFACE $(key ADDRESS))"
+	return 0
+}
+
+stop() {
+	[ -f "$SUP_PID" ] && kill "$(cat "$SUP_PID")" 2>/dev/null
+	rm -f "$SUP_PID"
+	ip link del "$IFACE" 2>/dev/null
+	echo "$NAME: stopped"
+	return 0
+}
+
+status() {
+	if is_running && ip link show "$IFACE" >/dev/null 2>&1; then
+		now=$(date +%s)
+		hs=$(wg show "$IFACE" latest-handshakes 2>/dev/null | awk '{print $2; exit}')
+		if [ -n "$hs" ] && [ "$hs" -gt 0 ]; then
+			echo "$NAME is running ($IFACE), handshake $((now - hs)) s ago"
+		else
+			echo "$NAME is running ($IFACE), no handshake yet"
+		fi
+		return 0
+	fi
+	echo "$NAME is not running"
+	return 3
+}
+
+case "$1" in
+start) start ;;
+stop) stop ;;
+restart)
+	stop
+	start
+	;;
+status) status ;;
+check) # одна перевірка (діагностика й тести): те саме, що робить наглядач раз на CHECK_EVERY
+	LAST_STATE=
+	check_tunnel
+	;;
+*)
+	echo "Usage: $0 {start|stop|restart|status|check}" >&2
+	exit 1
+	;;
+esac

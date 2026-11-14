@@ -12,3 +12,8 @@ __pycache__/
 wifi.txt
 wifi.secret
 *.secret
+# WireGuard: справжній конфіг, приватний і публічний ключі плати (зразок: board/motion_logger/wireguard.txt.example)
+wireguard.txt
+wireguard-public.txt
+private.key
+*.key

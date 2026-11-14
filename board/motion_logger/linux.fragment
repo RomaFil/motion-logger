@@ -28,3 +28,9 @@ CONFIG_SPI_SPIDEV=m
 CONFIG_CFG80211=m
 CONFIG_BRCMFMAC=m
 CONFIG_BRCMFMAC_SDIO=y
+
+# WireGuard (тунель до VPS, S42wireguard). У стоковому bcm2712_defconfig вже =m, дубль критичного за правилом ментора:
+# якщо базовий defconfig зміниться, тунель не зникне мовчки. NET_UDP_TUNNEL і CHACHA20POLY1305 потрібні самому модулю.
+CONFIG_WIREGUARD=m
+CONFIG_NET_UDP_TUNNEL=m
+CONFIG_CRYPTO_CHACHA20POLY1305=m
