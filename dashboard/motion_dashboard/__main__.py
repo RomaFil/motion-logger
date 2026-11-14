@@ -5,7 +5,10 @@ import sys
 
 from .calibration import Calibration, default_path
 from .control import Control, make_ssh_runner
+from .ledengine import LedEngine
+from .ledengine import pi_command as led_command
 from .live import LiveSource, pi_command
+from .wizard import Wizard
 from .server import make_server
 from .sources import CommandSource, DEFAULT_REMOTE_LOG, FileSource, ssh_command
 from .store import Store
@@ -62,7 +65,12 @@ def main(argv=None):
     live = None
     if args.ssh and not args.no_live:
         live = LiveSource(ssh_command(args.ssh, pi_command(), args.ssh_arg))
-    server = make_server(store, args.host, args.port, control=control, live=live)
+    led = wizard = None
+    if live is not None:
+        # Світлодіоди під час калібрування осей: лише з керуванням (воно ж SSH); без нього майстер працює без індикації на платі.
+        led = LedEngine(ssh_command(args.ssh, led_command(), args.ssh_arg)) if control is not None else None
+        wizard = Wizard(live, led, store)
+    server = make_server(store, args.host, args.port, control=control, live=live, wizard=wizard)
     print("Дашборд: http://%s:%d/  (Ctrl+C щоб зупинити)" % (args.host, args.port), flush=True)
     print("Керування платою: %s" % ("увімкнено (через SSH)" if control else "вимкнено"), flush=True)
     print("Живий потік датчиків: %s" % ("увімкнено (≈ 30 Гц, лише поки відкрита сторінка)" if live else "вимкнено"), flush=True)
@@ -73,6 +81,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        if wizard is not None:
+            wizard.cancel()
         if live:
             live.stop()
         source.stop()

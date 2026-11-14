@@ -110,7 +110,7 @@
   // Живий потік ≈ 30 Гц: вмикаємо лише на розділах, де є 3D-модель («Зараз», «Калібр.»), і лише коли вкладка видима.
   function syncLive() {
     var want = snap && snap.live && snap.live.enabled && !document.hidden && (tab === "now" || tab === "calib");
-    window.LiveView.setMatrix(snap && snap.orientation ? snap.orientation.matrix : null);
+    window.LiveView.setCalibration(snap && snap.orientation ? snap.orientation : null);
     if (want) window.LiveView.start(); else if (window.LiveView.es) window.LiveView.stop();
   }
 
@@ -482,43 +482,65 @@
     });
   }
 
-  // ---------------------------------------------------------------------------------- майстер осей
-  var ORI_STEPS = {
-    flat: ["Поклади плату на стіл так, як вона має виглядати в моделі: довгий бік уздовж червоної осі X (праворуч), зелена Y від тебе. Натисни «1» і не рухай плату 3 с.",
-           "Нахили плату вправо: праве ребро вниз приблизно на 30°, без повороту вбік. Притримай нерухомо й натисни «2»."],
-    held: ["Тримай плату перед собою лицем до себе (як на твоєму фото), довгим боком горизонтально, і не рухай її. Натисни «1» і потримай 3 с.",
-           "Нахили плату вправо, як кермо: праве ребро вниз приблизно на 30°. Притримай нерухомо й натисни «2»."]
-  };
-  function oriMode() { return document.querySelector('input[name="ori-mode"]:checked').value; }
-  function renderOriSteps() {
-    var ol = $("ori-steps"); clear(ol);
-    ORI_STEPS[oriMode()].forEach(function (t) { ol.appendChild(h("li", { text: t })); });
+  // ---------------------------------------------------------------------------------- майстер осей (6 положень, без кнопок під час руху)
+  var wizTimer = null, wizLast = null;
+  var PHASE_TITLE = { idle: "Натисни «Почати калібрування».", wait: "Перекладай плату", capture: "Тримай нерухомо", ok: "Положення прийнято", error: "Збій: повторюю положення", solve: "Рахую осі…", done: "Калібрування завершено" };
+  function renderWizard(st) {
+    wizLast = st;
+    var banner = $("wiz-banner"), cls = st.state === "failed" ? "failed" : st.state === "cancelled" ? "cancelled" : st.state === "done" ? "done" : st.state === "running" ? st.phase : "idle";
+    banner.className = "wiz-banner " + cls;
+    var title = st.state === "failed" ? "Калібрування зупинено: збій" : st.state === "cancelled" ? "Калібрування скасовано" : (PHASE_TITLE[st.phase] || "…");
+    if (st.state === "running") title = (st.phase === "wait" || st.phase === "capture" || st.phase === "error" ? "Положення " + (st.step + 1) + " з " + st.steps.length + ": " : "") + title;
+    $("wiz-title").textContent = title;
+    $("wiz-text").textContent = st.message || "";
+    var bar = $("wiz-bar"); bar.hidden = !(st.state === "running" && st.phase === "capture");
+    $("wiz-bar-fill").style.width = Math.round(100 * st.progress / st.capture_s) + "%";
+    var running = st.state === "running";
+    $("wiz-start").disabled = running; $("wiz-cancel").disabled = !running; $("ori-reset").disabled = running;
+    var ol = $("wiz-steps"); clear(ol);
+    st.steps.forEach(function (s, i) {
+      var mark = s.status === "done" ? "✓" : s.status === "failed" ? "✗" : s.status === "current" ? "▶" : String(i + 1);
+      ol.appendChild(h("li", { "class": s.status }, h("span", { "class": "mark", text: mark }), h("span", { text: s.title + "." }),
+        h("span", { "class": "note", text: s.attempts ? "повторів: " + s.attempts : "" })));
+    });
+    var rep = $("wiz-report"); clear(rep);
+    if (st.state === "done" && st.result) {
+      var r = st.result; rep.hidden = false;
+      rep.appendChild(fact("Якість калібрування", r.quality, "залишок у 6 положеннях " + num(r.residual_g, 3) + " g · осі перпендикулярні з похибкою " + num(r.orthogonality_deg, 1) + "° · розкид зміщення " + num(r.bias_spread_g, 3) + " g", r.quality === "добра" ? "ok" : r.quality === "прийнятна" ? "warn" : "bad"));
+      rep.appendChild(fact("Акселерометр", "масштаб " + num(r.accel_scale, 3), "зміщення " + r.accel_bias.map(function (x) { return num(x, 3); }).join("; ") + " g"));
+      if (r.gyro_bias) rep.appendChild(fact("Нуль гіроскопа", r.gyro_bias.map(function (x) { return num(x, 2); }).join("; ") + " °/с"));
+    } else rep.hidden = true;
+    if (st.state === "done" || st.state === "cancelled" || st.state === "failed") {
+      getJSON("/api/state").then(function (s) { snap = s; renderOriSaved(); syncLive(); }).catch(function () {});
+    }
+  }
+  function pollWizard() {
+    if (tab !== "calib" || document.hidden) return;
+    getJSON("/api/calibration/wizard").then(renderWizard).catch(function () {
+      $("wiz-start").disabled = true;
+      $("wiz-title").textContent = "Майстер недоступний";
+      $("wiz-text").textContent = "Потрібен живий потік: запусти дашборд з --ssh і без --no-live.";
+    });
   }
   function renderOriSaved() {
     var o = snap && snap.orientation;
-    $("ori-saved").textContent = o ? "Осі збережено (" + (o.mode === "held" ? "плату тримали лицем до себе" : "плата лежала на столі") + ", " + new Date(o.created_unix * 1000).toLocaleString("uk-UA") + "). Модель вище вже користується ними." : "Осі ще не відкалібровано: модель використовує осі датчика як є.";
+    $("ori-saved").textContent = o ? "Осі збережено " + new Date(o.created_unix * 1000).toLocaleString("uk-UA") + (o.quality ? " (якість: " + o.quality + ")" : "") + ". Модель вище вже користується ними." : "Осі ще не відкалібровано: модель використовує осі датчика як є.";
   }
-  function bindOrientation() {
-    document.querySelectorAll('input[name="ori-mode"]').forEach(function (r) { r.addEventListener("change", renderOriSteps); });
-    renderOriSteps();
-    var capture = function (pose, btn) {
-      say("ori-result", true, "Тримай плату нерухомо, записую 3 с…");
-      busy(btn, postJSON("/api/calibration/orientation/capture", { pose: pose, mode: oriMode(), seconds: 3 })).then(function (r) {
-        if (!r.ok) return say("ori-result", false, r.error);
-        if (pose === "hold") { $("ori-right").disabled = false; return say("ori-result", true, "Стійку записано. Тепер нахили плату вправо й натисни «2»."); }
-        $("ori-right").disabled = true;
-        say("ori-result", true, "Готово: осі збережено. Нахили плату в різні боки й подивись на модель: вона має рухатись так само.");
-        getJSON("/api/state").then(function (s) { snap = s; renderOriSaved(); syncLive(); });
-      });
-    };
-    $("ori-hold").addEventListener("click", function () { capture("hold", $("ori-hold")); });
-    $("ori-right").addEventListener("click", function () { capture("right", $("ori-right")); });
+  function bindWizard() {
+    $("wiz-start").addEventListener("click", function () {
+      postJSON("/api/calibration/wizard/start", {}).then(function (r) { if (r.ok) renderWizard(r.status); else say("wiz-text", false, r.error); });
+    });
+    $("wiz-cancel").addEventListener("click", function () {
+      $("wiz-cancel").disabled = true;
+      postJSON("/api/calibration/wizard/cancel", {}).then(function (r) { if (r.status) renderWizard(r.status); });
+    });
     $("ori-reset").addEventListener("click", function () {
       postJSON("/api/calibration/orientation/reset", {}).then(function (r) {
-        say("ori-result", r.ok, r.ok ? "Осі скинуто." : r.error); $("ori-right").disabled = true;
+        $("wiz-text").textContent = r.ok ? "Осі скинуто." : r.error;
         getJSON("/api/state").then(function (s) { snap = s; renderOriSaved(); syncLive(); });
       });
     });
+    wizTimer = setInterval(pollWizard, 500);
   }
 
   // ---------------------------------------------------------------------------------- цикл опитування
@@ -543,7 +565,7 @@
   bindControl();
   var boardCalib = window.Board3D.create($("board-calib"));
   window.LiveView.init(board, { gauge: "vz-gauge", text: "now-live", badge: "live-badge" }, [boardCalib]);
-  bindOrientation();
+  bindWizard();
   document.addEventListener("visibilitychange", syncLive);
   $("view-reset").addEventListener("click", function () { board.resetView(); });
   bindCalib();

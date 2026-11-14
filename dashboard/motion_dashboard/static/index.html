@@ -123,26 +123,42 @@
       <h1 id="h-calib">Калібрування</h1>
       <p class="lead">Нерухомий датчик не показує ідеальних нуля й 1 g: у гіроскопа є постійне «обертання», а довжина вектора прискорення відхиляється від 1 g. Калібрування запам'ятовує ці поправки за хвилину спокою. Вони діють у дашборді (показ, аналіз руху, 3D); лог на платі лишається сирим.</p>
       <section class="block" id="ori-block">
-        <h2>Осі моделі (орієнтація)</h2>
-        <p class="note">Якщо модель нахиляється не в той бік, що плата, або не крутиться навколо вертикалі, треба один раз показати, як ти тримаєш плату. Два положення по 3 секунди, живий потік має працювати (бейдж «Живий потік» нижче).</p>
+        <h2>Осі плати й акселерометр (майстер на 6 положень)</h2>
+        <p class="note">Якщо модель нахиляється не в той бік, що плата, або не крутиться навколо вертикалі, один раз пройди майстер. Домовленість одна: плата лежить на столі <b>верхом угору, роз'ємами до тебе</b>; «перед» це ребро з роз'ємами, найближче до тебе. Майстер сам веде через шість положень (верхом угору, на передньому ребрі, верхом донизу, на задньому, на правому, на лівому) і <b>кнопки натискати не треба</b>: він сам бачить, коли плата стоїть у потрібному положенні, 3 с записує й просить наступне. Заодно він вираховує зміщення й масштаб акселерометра та нуль гіроскопа.</p>
+        <p class="banner" id="wiz-warn">На час калібрування <b>запис лога на паузі</b>: світлодіодами керує майстер. Він сам повертає запис, коли закінчиться, його скасують або обірветься зв'язок (сторожовий таймер 15 хв).</p>
+        <div class="row">
+          <button type="button" class="btn primary" id="wiz-start">Почати калібрування</button>
+          <button type="button" class="btn danger" id="wiz-cancel" disabled>Скасувати</button>
+          <button type="button" class="btn" id="ori-reset">Скинути осі</button>
+        </div>
+        <div class="wiz-banner idle" id="wiz-banner" role="status" aria-live="polite">
+          <p class="wiz-title" id="wiz-title">Натисни «Почати калібрування».</p>
+          <p class="wiz-text" id="wiz-text"></p>
+          <div class="wiz-bar" id="wiz-bar" hidden><span id="wiz-bar-fill"></span></div>
+        </div>
+        <ol class="wiz-steps" id="wiz-steps"></ol>
+        <dl class="facts" id="wiz-report" hidden></dl>
+        <p class="note" id="ori-saved"></p>
         <div class="ori-grid">
           <div>
-            <div class="radios" role="radiogroup" aria-label="Як тримаєш плату">
-              <label><input type="radio" name="ori-mode" value="flat" checked> Плата лежить на столі</label>
-              <label><input type="radio" name="ori-mode" value="held"> Тримаю плату лицем до себе (як на фото)</label>
-            </div>
-            <ol class="steps" id="ori-steps"></ol>
-            <div class="row">
-              <button type="button" class="btn primary" id="ori-hold">1. Записати стійку (3 с)</button>
-              <button type="button" class="btn primary" id="ori-right" disabled>2. Записати нахил вправо (3 с)</button>
-              <button type="button" class="btn" id="ori-reset">Скинути осі</button>
-            </div>
-            <p class="result" id="ori-result" role="status"></p>
-            <p class="note" id="ori-saved"></p>
             <p class="live-badge off" id="live-badge-calib"></p>
+            <p class="note">Модель праворуч користується збереженими осями й поправками: після калібрування нахили й оберти плату й дивись, чи рухається вона так само.</p>
           </div>
           <canvas id="board-calib" aria-label="3D-модель плати для перевірки осей"></canvas>
         </div>
+        <h3 class="legend-h">Що означають світлодіоди</h3>
+        <table class="legend" id="led-legend">
+          <thead><tr><th>Світлодіоди</th><th>Що відбувається</th><th>Що робити</th></tr></thead>
+          <tbody>
+            <tr><td><span class="ld all blink">1 2 3</span> усі разом блимають</td><td>калібрування чекає</td><td>перекладай плату в наступне положення, потім тримай нерухомо</td></tr>
+            <tr><td><span class="ld chase">1 → 2 → 3</span> по черзі по секунді</td><td>іде запис, 3 с</td><td>не рухай плату, поки не загорілись усі три</td></tr>
+            <tr><td><span class="ld all solid">1 2 3</span> усі горять 0,7 с</td><td>положення прийнято</td><td>можна перекладати: далі знову блимання</td></tr>
+            <tr><td><span class="ld err">1 ↔ 3</span> швидко по черзі</td><td><b>збій</b>: плату рухали під час запису або вона не в тому положенні</td><td>поклади й притримай у потрібному положенні, майстер повторить; після 3 невдач зупиниться</td></tr>
+            <tr><td><span class="ld chase">1 → 2 → 3 → 2 → 1</span> і усі горять 3 с</td><td>калібрування успішне</td><td>нічого, далі повернеться звичайна індикація</td></tr>
+            <tr><td><span class="ld off">усі погашені</span></td><td>майстер завершився чи скасований, запис лога повернувся</td><td>нічого</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Звичайна індикація (поза калібруванням, керує програма запису): <b>1</b> горить, поки не було першого руху; <b>2</b> під час руху; <b>3</b> після зупинки; <b>усі три</b> разом: запис на паузі кнопкою на платі. Помилку під час калібрування видно і тут (червоний рядок вище), і світлодіодами.</p>
       </section>
       <section class="block">
         <h2>Чи стоїть плата зараз</h2>

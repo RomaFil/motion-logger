@@ -44,10 +44,8 @@ def _host_only(value):
     return value.split(":", 1)[0]
 
 
-def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
+def make_handler(store, control=None, token=None, extra_hosts=(), live=None, wizard=None):
     allowed = set(LOCAL_HOSTS) | {_host_only(h) for h in extra_hosts}
-    pending = {}                       # перший крок майстра осей («стійка») чекає на другий («вправо»)
-    pending_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "MotionDashboard/2"
@@ -96,6 +94,7 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
                     snap = store.snapshot(light=True)
                     snap["control"] = {"enabled": control is not None}
                     snap["live"] = {"enabled": live is not None}
+                    snap["wizard"] = {"enabled": wizard is not None}
                     return self._json(200, snap)
                 if path == "/api/series":
                     return self._json(200, store.series(int(arg("tail", "0")) or None))
@@ -112,6 +111,12 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
                     return self._json(200, {"rows": store.raw_rows(arg("src"), int(arg("limit", "100")))})
                 if path == "/api/control/status":
                     return self._control("status", {})
+                if path == "/api/calibration/wizard":
+                    if wizard is None:
+                        return self._json(409, {"error": "Майстер недоступний: потрібен живий потік.", "code": "disabled"})
+                    if live is not None:
+                        live.touch()
+                    return self._json(200, wizard.status())
                 if path.startswith("/api/live"):
                     return self._live(path, arg)
             except ValueError:
@@ -214,36 +219,6 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
                 return self._calibration(path[len(cal_prefix):], args)
             self._control(path[len(prefix):], args)
 
-        def _orientation_capture(self, args):
-            if live is None:
-                return self._json(409, {"ok": False, "error": "Потрібен живий потік (дашборд запущено без --ssh або з --no-live)."})
-            pose, mode = args.get("pose"), args.get("mode", "flat")
-            try:
-                seconds = max(1.0, min(float(args.get("seconds", 3)), 6.0))
-            except (TypeError, ValueError):
-                return self._json(400, {"ok": False, "error": "Некоректна тривалість."})
-            if pose not in ("hold", "right") or mode not in ori.MODES:
-                return self._json(400, {"ok": False, "error": "Некоректні параметри."})
-            if pose == "right":
-                with pending_lock:
-                    first = dict(pending) if pending else None
-                if not first:
-                    raise ori.OrientationError("Спершу запиши стійку (крок 1).")
-                mode = first["mode"]
-            mean = ori.capture(live, seconds)
-            vec = [mean["ax"], mean["ay"], mean["az"]]
-            if pose == "hold":
-                with pending_lock:
-                    pending.clear()
-                    pending.update({"a0": vec, "mode": mode})
-                return self._json(200, {"ok": True, "step": "hold", "a": [round(x, 3) for x in vec], "n": mean["n"]})
-            matrix = ori.compute_matrix(first["a0"], vec, mode)
-            entry = ori.entry(matrix, mode, first["a0"], vec)
-            store.set_orientation(entry)
-            with pending_lock:
-                pending.clear()
-            return self._json(200, {"ok": True, "step": "right", "orientation": entry})
-
         def _calibration(self, action, args):
             try:
                 if action == "run":
@@ -254,11 +229,17 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
                     return self._json(200, {"ok": True})
                 if action == "orientation/reset":
                     store.clear_orientation()
-                    with pending_lock:
-                        pending.clear()
                     return self._json(200, {"ok": True})
-                if action == "orientation/capture":
-                    return self._orientation_capture(args)
+                if action == "wizard/start":
+                    if wizard is None:
+                        return self._json(409, {"ok": False, "error": "Майстер потребує живого потоку (дашборд запущено без --ssh або з --no-live)."})
+                    if not wizard.start():
+                        return self._json(409, {"ok": False, "error": "Майстер уже працює."})
+                    return self._json(200, {"ok": True, "status": wizard.status()})
+                if action == "wizard/cancel":
+                    if wizard is not None:
+                        wizard.cancel()
+                    return self._json(200, {"ok": True, "status": wizard.status() if wizard is not None else None})
             except (CalibrationError, ori.OrientationError) as e:
                 return self._json(409, {"ok": False, "error": str(e)})
             except (TypeError, ValueError):
@@ -268,9 +249,9 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
     return Handler
 
 
-def make_server(store, host="127.0.0.1", port=8765, control=None, token=None, live=None):
+def make_server(store, host="127.0.0.1", port=8765, control=None, token=None, live=None, wizard=None):
     if not token:
         token = secrets.token_urlsafe(24)
-    server = ThreadingHTTPServer((host, port), make_handler(store, control, token, extra_hosts=(host,), live=live))
+    server = ThreadingHTTPServer((host, port), make_handler(store, control, token, extra_hosts=(host,), live=live, wizard=wizard))
     server.dash_token = token
     return server

@@ -13,7 +13,7 @@
 
   function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
-  function Fusion() { this.reset(); }
+  function Fusion() { this.cal = null; this.reset(); }
   Fusion.prototype.reset = function () {
     this.q = [1, 0, 0, 0]; this.bias = [0, 0, 0]; this.rest = null; this.t = null; this.n = 0;
     this.up = [0, 0, 1]; this.yaw = 0; this.v = 0; this.z = 0; this.still = false; this.stillFor = 0; this.trace = [];
@@ -22,9 +22,10 @@
   Fusion.prototype.push = function (s) {
     var dt = this.t == null ? 0.03 : Math.max(0.005, Math.min(0.2, s.t - this.t));
     this.t = s.t; this.n++;
-    var a = [s.ax, s.ay, s.az], w = [s.gx, s.gy, s.gz];
+    var a = [s.ax, s.ay, s.az], w = [s.gx, s.gy, s.gz], cal = this.cal;
+    if (cal && cal.accel_bias) { var k = 1 / (cal.accel_scale || 1); a = [(a[0] - cal.accel_bias[0]) * k, (a[1] - cal.accel_bias[1]) * k, (a[2] - cal.accel_bias[2]) * k]; }
     var an = Math.sqrt(dot(a, a)) || 1;
-    if (this.rest == null) { this.rest = an; this.bias = w.slice(); }
+    if (this.rest == null) { this.rest = an; this.bias = (cal && cal.gyro_bias) ? cal.gyro_bias.slice() : w.slice(); }
     var wc = [w[0] - this.bias[0], w[1] - this.bias[1], w[2] - this.bias[2]];
     var wm = Math.sqrt(dot(wc, wc));
     var steady = wm < STILL_DPS && Math.abs(an / this.rest - 1) < STILL_G;
@@ -71,7 +72,12 @@
       this.canvas = document.getElementById(ids.gauge);
       this.paintGauge();
     },
-    setMatrix: function (m) { this.matrix = m; },          // 3x3: з осей датчика в осі моделі (майстер осей); null = одиничні
+    // Запис калібрування осей (майстер): matrix 3x3 з осей датчика в осі плати, accel_bias, accel_scale, gyro_bias. null = осі датчика як є.
+    setCalibration: function (e) {
+      var same = (this.calEntry && e && this.calEntry.created_unix === e.created_unix) || (!this.calEntry && !e);
+      this.calEntry = e || null; this.matrix = e ? e.matrix : null;
+      if (!same) { this.fusion.cal = this.calEntry; this.fusion.reset(); }
+    },
     active: function () { return this.es !== null && this.status === "streaming"; },
     start: function () {
       if (this.es || typeof EventSource === "undefined") return;
