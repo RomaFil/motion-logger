@@ -75,6 +75,7 @@
       viewYaw += (e.clientX - dragging.x) * 0.01;
       viewPitch = Math.max(0.15, Math.min(1.5, viewPitch + (e.clientY - dragging.y) * 0.008));
       dragging = { x: e.clientX, y: e.clientY }; dirty = true;
+      schedule();   // без цього кадр малювався лише коли щось інше будило цикл (раз на секунду з опитування): «зависання» при швидкому обертанні
     });
     var endDrag = function () { dragging = null; };
     ["pointerup", "pointercancel", "lostpointercapture", "pointerleave"].forEach(function (n) { canvas.addEventListener(n, endDrag); });
@@ -84,7 +85,7 @@
       var v = mul(view, p), d = 520, k = d / (d + v[1] + 120);
       return [w / 2 + v[0] * k * scale(), h * 0.56 - v[2] * k * scale(), v[1]];
     }
-    function scale() { return Math.min(w / 175, h / 125); }
+    function scale() { return Math.min(w / 190, h / 140); }
 
     function drawPoly(pts, fill, stroke) {
       ctx.beginPath();

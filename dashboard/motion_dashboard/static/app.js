@@ -65,7 +65,7 @@
     dot.className = "dot " + cls;
     text.textContent = (s.kind === "ssh" ? "Плата по SSH: " : s.kind === "file" ? "Файл: " : "Джерело: ") + (STATUS_TEXT[s.status] || s.status);
     $("conn").title = s.detail || "";
-    $("rail-foot").textContent = snap.boot.index ? "Запуск плати №" + snap.boot.index : "";
+    $("rail-foot").textContent = snap.now_t_ms != null ? "Запис на платі працює вже " + U.dur(snap.now_t_ms / 1000) : "";
   }
 
   // Поправка акселерометра з калібрування (якщо є): (сире − зміщення) · масштаб.

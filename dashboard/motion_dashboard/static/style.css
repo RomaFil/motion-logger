@@ -57,7 +57,9 @@ main { padding: 1.4rem clamp(1rem, 3vw, 2.2rem) 3rem; max-width: 1240px; width: 
 .state.moving { color: #ffb02e; } .state.still { color: #9cc7ff; }
 .state-sub { color: var(--stage-muted); }
 .leds-legend { font-size: .85rem; color: var(--stage-muted); margin-top: 1rem; }
-.stage-hint { position: absolute; left: 1rem; bottom: .55rem; margin: 0; font-size: .74rem; color: var(--stage-muted); max-width: 48ch; }
+.stage-view { display: flex; flex-direction: column; min-width: 0; }
+#board-live { flex: 1 1 auto; }
+.stage-hint { margin: 0; padding: .4rem 1rem .8rem; font-size: .76rem; color: var(--stage-muted); }
 
 /* --- перелік фактів: без карток, структура лініями --- */
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); margin: 1.2rem 0; border-top: 1px solid var(--line); }
@@ -160,7 +162,6 @@ dialog::backdrop { background: rgba(10, 16, 25, .55); }
   main { padding-bottom: 5rem; }
   .stage { grid-template-columns: 1fr; } #board-live { min-height: 260px; }
   .stage-text { padding: 0 1.2rem .6rem; }
-  .stage-hint { position: static; padding: 0 1.2rem 1rem; }
   .cols, .motion-grid, .path-block { grid-template-columns: 1fr; }
   .session-list { max-height: 30vh; }
 }

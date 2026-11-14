@@ -23,13 +23,15 @@
     <section class="view" id="view-now" aria-labelledby="h-now">
       <h1 id="h-now" class="sr-only">Зараз</h1>
       <div class="stage">
-        <canvas id="board-live" aria-label="3D-модель плати, нахил за акселерометром"></canvas>
+        <div class="stage-view">
+          <canvas id="board-live" aria-label="3D-модель плати, нахил за акселерометром"></canvas>
+          <p class="stage-hint">Модель нахиляється за акселерометром. Перетягни мишею, щоб подивитись з іншого боку. <button type="button" class="link" id="view-reset">Скинути вигляд</button></p>
+        </div>
         <div class="stage-text">
           <p class="state" id="now-state">Чекаю дані…</p>
           <p class="state-sub" id="now-sub"></p>
           <p class="leds-legend" id="now-leds"></p>
         </div>
-        <p class="stage-hint">Модель нахиляється за акселерометром. Перетягни мишею, щоб подивитись з іншого боку. <button type="button" class="link" id="view-reset">Скинути вигляд</button></p>
       </div>
       <dl class="facts" id="now-facts"></dl>
       <div class="cols">
