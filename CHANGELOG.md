@@ -5,6 +5,11 @@
 
 ## 14.11.2026
 
+- **WireGuard у образі: закритий тунель до VPS, що не заважає роботі без інтернету.** `S42wireguard` (інтерфейс `wg0`, пір до VPS
+  `10.0.0.1:51820`, `AllowedIPs 10.0.0.0/24`), `wireguard-tools` і `iproute2` у `defconfig`, дубль `CONFIG_WIREGUARD=m` у `linux.fragment`
+  (модуль у ядрі Pi вже є, ядро не перезбирається). Конфіг у `/boot/wireguard.txt` (не в git), приватний ключ у `/data/wireguard` або
+  згенерований на платі. `start` ніколи не блокується й завжди повертає 0, endpoint за IP, наглядач чекає синхронізації годинника.
+  Перевірка без плати: `board/motion_logger/tests/check_wireguard.sh`. Деталі й чекліст: `docs/wireguard.md`. **На платі не перевірено.**
 - **U-Boot: автозапуск зупиняється лише словом `stop`.** Без кабеля на JST плата не стартувала: після патча
   `uboot-pl011-axi.patch` U-Boot читає консоль, а «висячий» RX ловить наводки, і будь-який символ за 2 с
   зупиняє автозапуск (`CONFIG_AUTOBOOT_KEYED` вимкнено, `BOOTDELAY=2`). `uboot.fragment`: `CONFIG_AUTOBOOT_KEYED=y`,
