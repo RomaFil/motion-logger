@@ -105,6 +105,7 @@
       board = window.Board3D.create(el["board-replay"]);
       el.scrub.addEventListener("input", function () { setIndex(+el.scrub.value, true); });
       el.play.addEventListener("click", togglePlay);
+      document.getElementById("replay-reset").addEventListener("click", function () { board.resetView(); });
       el["play-speed"].addEventListener("change", function () { if (timer) { stopPlay(); togglePlay(); } });
       el["speed-in"].addEventListener("input", function () {
         clearTimeout(loadTimer); loadTimer = setTimeout(function () { if (current) load(current, true); }, 350);

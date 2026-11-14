@@ -183,5 +183,28 @@ class StoreRateAndApiTests(unittest.TestCase):
             server.server_close()
 
 
+class EventDurationTests(unittest.TestCase):
+    def test_pairs_get_duration_peak_and_age_basis(self):
+        store = Store()
+        store.ingest_line(OPEN)
+        def second(sec):
+            dev = 0.09 if 5 <= sec <= 7 else 0.002
+            store.ingest_line('{"t_ms":%d,"src":"accel","second":%d,"moving":%s,"avg_dev_g":%s}' % (sec * 1000 + 1, sec, "true" if 5 <= sec <= 7 else "false", dev))
+        for sec in range(6):
+            second(sec)
+        store.ingest_line('{"t_ms":5200,"src":"accel","event":"MOVE_START"}')
+        for sec in range(6, 8):
+            second(sec)
+        store.ingest_line('{"t_ms":7900,"src":"accel","event":"MOVE_STOP"}')
+        for sec in range(8, 20):          # рядки лога йдуть за зростанням часу
+            second(sec)
+        snap = store.snapshot(light=True)
+        start, stop = snap["events"]
+        self.assertNotIn("duration_ms", start)
+        self.assertEqual(stop["duration_ms"], 2700)
+        self.assertEqual(stop["peak_dev_g"], 0.09)
+        self.assertEqual(snap["now_t_ms"], 19001)          # «скільки тому» рахується за часом лога поточного запуску
+
+
 if __name__ == "__main__":
     unittest.main()

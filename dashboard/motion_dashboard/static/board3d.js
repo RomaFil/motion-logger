@@ -61,15 +61,24 @@
     }
 
     // Перетягування мишею крутить камеру (не модель): корисно роздивитись плату зверху чи збоку.
-    canvas.addEventListener("pointerdown", function (e) { dragging = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); });
+    // Подвійний клік більше нічого не робить (раніше він скидав вигляд, і швидкі повторні перетягування «зависали»);
+    // вигляд скидає кнопка. Виділення тексту й системне перетягування вимкнено, а кінець жесту ловимо в усіх варіантах.
+    canvas.style.userSelect = "none"; canvas.style.webkitUserSelect = "none";
+    canvas.addEventListener("dragstart", function (e) { e.preventDefault(); });
+    canvas.addEventListener("pointerdown", function (e) {
+      e.preventDefault();
+      dragging = { x: e.clientX, y: e.clientY };
+      try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* не критично */ }
+    });
     canvas.addEventListener("pointermove", function (e) {
       if (!dragging) return;
       viewYaw += (e.clientX - dragging.x) * 0.01;
       viewPitch = Math.max(0.15, Math.min(1.5, viewPitch + (e.clientY - dragging.y) * 0.008));
       dragging = { x: e.clientX, y: e.clientY }; dirty = true;
     });
-    canvas.addEventListener("pointerup", function () { dragging = null; });
-    canvas.addEventListener("dblclick", function () { viewYaw = Math.PI / 7; viewPitch = 1.0; dirty = true; });
+    var endDrag = function () { dragging = null; };
+    ["pointerup", "pointercancel", "lostpointercapture", "pointerleave"].forEach(function (n) { canvas.addEventListener(n, endDrag); });
+    function resetView() { viewYaw = Math.PI / 7; viewPitch = 1.0; dirty = true; schedule(); }
 
     function project(p, view) {
       var v = mul(view, p), d = 520, k = d / (d + v[1] + 120);
@@ -197,7 +206,10 @@
       for (i = 0; i < 3; i++) { var d = target.up[i] - pose.up[i]; if (Math.abs(d) > 0.0004) moved = true; pose.up[i] += d * k; }
       pose.up = norm(pose.up);
       var dy = target.yaw - pose.yaw; if (Math.abs(dy) > 0.02) moved = true; pose.yaw += dy * k;
-      if (moved || dirty) { draw(); dirty = false; schedule(); }
+      if (moved || dirty) {
+        try { draw(); } catch (err) { if (window.console) console.error(err); }
+        dirty = false; schedule();
+      }
     }
     function schedule() { if (!raf) raf = requestAnimationFrame(frame); }
 
@@ -215,7 +227,8 @@
         dirty = true; schedule();
       },
       setLeds: function (arr) { leds = arr.map(Boolean); dirty = true; schedule(); },
-      redraw: function () { resize(); dirty = true; schedule(); }
+      redraw: function () { resize(); dirty = true; schedule(); },
+      resetView: resetView
     };
   }
 

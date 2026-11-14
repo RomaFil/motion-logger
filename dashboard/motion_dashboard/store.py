@@ -176,6 +176,26 @@ class Store:
         else:
             self.gps_nofix += 1
 
+    def _with_durations(self, events):
+        """Пари MOVE_START/MOVE_STOP одного запуску: тривалість і пік відхилення прискорення за цей час."""
+        by_boot = {}
+        for a in self._accel:
+            by_boot.setdefault(a["boot"], []).append(a)
+        out, open_start = [], {}
+        for e in events:
+            item = dict(e)
+            if e["event"] == "MOVE_START":
+                open_start[e["boot"]] = e["t_ms"]
+            elif e["event"] == "MOVE_STOP" and e["boot"] in open_start:
+                t0 = open_start.pop(e["boot"])
+                item["duration_ms"] = e["t_ms"] - t0
+                devs = [a["avg_dev_g"] for a in by_boot.get(e["boot"], [])
+                        if t0 - 1000 <= a["t_ms"] <= e["t_ms"] + 1500 and a.get("avg_dev_g") is not None]
+                if devs:
+                    item["peak_dev_g"] = round(max(devs), 4)
+            out.append(item)
+        return out
+
     def _events_with_position(self, events):
         """Додає до події lat/lon найближчої достовірної GPS-точки (той самий запуск, не далі EVENT_GPS_MS)."""
         by_boot = {}
@@ -271,7 +291,7 @@ class Store:
             rate_lines = len(recent) / span if recent else 0.0
             rate_bytes = sum(b for _, b in recent) / span if recent else 0.0
             accel = [a for a in self._accel if a["boot"] == self.boot_index]
-            events = self._events_with_position(list(self._events)[-200:])
+            events = self._events_with_position(self._with_durations(list(self._events)[-200:]))
             last_gps = self._gps[-1] if self._gps else None
             last_good = next((p for p in reversed(self._gps) if not p["suspicious"]), None)
             last_accel = self._accel[-1] if self._accel and self._accel[-1]["boot"] == self.boot_index else None
@@ -289,6 +309,7 @@ class Store:
                 "rate_log_lines_s": round(log_n / max(1.0, min(LOG_RATE_WINDOW_MS / 1000.0, log_span + 1.0)), 2),
                 "stillness": stillness.assess(self._accel, self._accel2, self._gyro, bias_now, self.boot_index),
                 "phase": self.phase, "gps_row_last": self.gps_row_last,
+                "now_t_ms": self._log_times[-1] if self._log_times else None,
                 "gps_last": last_gps, "gps_last_good": last_good, "accel_last": last_accel,
                 "source": dict(self.source),
                 "counters": {

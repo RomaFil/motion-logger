@@ -68,9 +68,9 @@ main { padding: 1.4rem clamp(1rem, 3vw, 2.2rem) 3rem; max-width: 1240px; width: 
 .facts .ok { color: var(--ok); } .facts .bad { color: var(--bad); } .facts .warn { color: var(--warn); }
 .cols { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 2rem; }
 .feed { list-style: none; margin: 0; padding: 0; }
-.feed li { display: grid; grid-template-columns: 1.1rem 1fr auto; gap: .5rem; align-items: baseline; padding: .45rem 0; border-bottom: 1px solid var(--line-soft); }
+.feed li { display: grid; grid-template-columns: 1.1rem 1fr; gap: 0 .5rem; align-items: baseline; padding: .5rem 0; border-bottom: 1px solid var(--line-soft); }
 .ev-dot { width: .7rem; height: .7rem; border-radius: 50%; display: inline-block; }
-.feed .when { color: var(--muted); font-size: .82rem; }
+.feed .when { grid-column: 2; color: var(--muted); font-size: .8rem; }
 
 /* --- графіки (SVG) --- */
 .chart { width: 100%; height: auto; display: block; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; }
@@ -173,3 +173,7 @@ dialog::backdrop { background: rgba(10, 16, 25, .55); }
 .checks .mark { font-weight: 700; } .checks .pass { color: var(--ok); } .checks .fail { color: var(--bad); }
 .check-inline { display: flex !important; align-items: center; gap: .5rem; grid-auto-flow: column; }
 @media (max-width: 900px) { .nav button { font-size: .6rem; } }
+
+canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.link { font: inherit; background: none; border: 0; padding: 0; color: var(--stage-ink); text-decoration: underline; cursor: pointer; }
+.feed .sub { display: block; color: var(--muted); font-size: .8rem; }

@@ -83,6 +83,23 @@
     return upSmooth;
   }
 
+  // Коли сталась подія: у поточному запуску плати це «N хв тому» (за часом лога), в одному з попередніх — без точного часу,
+  // бо годинник плати до синхронізації не показує справжній час.
+  function eventAge(e) {
+    if (!snap || snap.now_t_ms == null) return "";
+    if (e.boot !== snap.boot.index) return "раніше, до перезапуску плати";
+    var s = Math.max(0, (snap.now_t_ms - e.t_ms) / 1000);
+    return s < 90 ? num(s, 0) + " с тому" : s < 5400 ? num(s / 60, 0) + " хв тому" : num(s / 3600, 1) + " год тому";
+  }
+  function eventText(e) {
+    var parts = [];
+    if (e.duration_ms != null) parts.push("тривав " + num(e.duration_ms / 1000, 1) + " с");
+    if (e.peak_dev_g != null) parts.push("пік " + num(e.peak_dev_g, 3) + " g");
+    if (e.magnitude_g != null) parts.push(num(e.magnitude_g, 2) + " g");
+    if (e.event === "MOVE_STOP" && e.duration_ms != null && e.duration_ms < 2000) parts.push("короткий, схоже на дотик");
+    return parts.join(" · ");
+  }
+
   function renderNow() {
     if (!snap) return;
     var a2 = snap.accel2_last, g = snap.gyro_last, ac = snap.accel_last, c = snap.counters;
@@ -136,8 +153,8 @@
     var feed = $("now-feed"); clear(feed);
     snap.events.slice(-6).reverse().forEach(function (e) {
       feed.appendChild(h("li", {}, h("span", { "class": "ev-dot", style: "background:" + (U.EVENT_COLORS[e.event] || "#8a95a5") }),
-        h("span", { text: (U.EVENT_NAMES[e.event] || e.event) + (e.magnitude_g != null ? ", " + num(e.magnitude_g, 1) + " g" : "") }),
-        h("span", { "class": "when", text: clock(e.t_ms) })));
+        h("span", {}, U.EVENT_NAMES[e.event] || e.event, h("span", { "class": "sub", text: eventText(e) })),
+        h("span", { "class": "when", text: eventAge(e) })));
     });
     if (!snap.events.length) feed.appendChild(h("li", {}, h("span"), h("span", { "class": "note", text: "Подій ще нема." }), h("span")));
   }
@@ -162,10 +179,10 @@
     var rows = snap.events.filter(function (e) { return eventFilter === "all" || e.event === eventFilter; }).slice().reverse();
     rows.slice(0, 200).forEach(function (e) {
       var det = [];
-      if (e.duration_ms != null) det.push("тривало " + num(e.duration_ms / 1000, 1) + " с" + (e.event === "MOVE_STOP" && e.duration_ms < 2000 ? " (короткий, схоже на дотик)" : ""));
-      if (e.magnitude_g != null) det.push(num(e.magnitude_g, 2) + " g");
+      var txt = eventText(e);
+      if (txt) det.push(txt);
       if (e.lat != null) det.push("є позиція GPS");
-      body.appendChild(h("tr", {}, h("td", { text: "№" + e.boot + " · " + clock(e.t_ms) }),
+      body.appendChild(h("tr", {}, h("td", { text: e.boot === snap.boot.index ? eventAge(e) + " (" + clock(e.t_ms) + " від старту плати)" : "раніше, на " + clock(e.t_ms) + " від старту плати" }),
         h("td", {}, h("span", { "class": "ev-dot", style: "background:" + (U.EVENT_COLORS[e.event] || "#8a95a5") }), " " + (U.EVENT_NAMES[e.event] || e.event)),
         h("td", { text: det.join(" · ") || "—" })));
     });
@@ -430,6 +447,7 @@
   board = window.Board3D.create($("board-live"));
   window.MotionView.init();
   bindControl();
+  $("view-reset").addEventListener("click", function () { board.resetView(); });
   bindCalib();
   $("raw-src").addEventListener("change", pollRaw);
   window.addEventListener("hashchange", function () { show(location.hash.slice(1)); });

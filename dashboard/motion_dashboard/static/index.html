@@ -29,7 +29,7 @@
           <p class="state-sub" id="now-sub"></p>
           <p class="leds-legend" id="now-leds"></p>
         </div>
-        <p class="stage-hint">Модель нахиляється за акселерометром. Перетягни, щоб подивитись з іншого боку; двічі клацни — повернути вигляд.</p>
+        <p class="stage-hint">Модель нахиляється за акселерометром. Перетягни мишею, щоб подивитись з іншого боку. <button type="button" class="link" id="view-reset">Скинути вигляд</button></p>
       </div>
       <dl class="facts" id="now-facts"></dl>
       <div class="cols">
@@ -40,6 +40,7 @@
         </section>
         <section>
           <h2>Останні події</h2>
+          <p class="note">Це події фільтра руху на платі: «початок» — коли відхилення прискорення перевищило 0,03 g, «кінець» — коли воно впало нижче 0,015 g. Коротка пара за 1–2 с — зазвичай дотик до плати чи стола. Нерухома плата подій не дає.</p>
           <ul class="feed" id="now-feed"></ul>
         </section>
       </div>
@@ -61,6 +62,7 @@
             <div class="replay-stage"><canvas id="board-replay" aria-label="3D-повтор руху плати"></canvas></div>
             <div class="replay-controls">
               <button type="button" id="play" class="btn">Грати</button>
+              <button type="button" class="btn ghost" id="replay-reset">Скинути вигляд</button>
               <label class="speed">Швидкість повтору
                 <select id="play-speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="12">12×</option></select>
               </label>
