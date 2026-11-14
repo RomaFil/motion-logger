@@ -97,6 +97,43 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(snap["events"], [])
         self.assertEqual(snap["gps"], [])
 
+    # --- GPS разом із рухом ---------------------------------------------------
+    def test_gps_point_gets_moving_flag_from_accel(self):
+        self.feed(OPEN_A, '{"t_ms":20002,"src":"accel","second":19,"moving":true,"avg_dev_g":0.2}', GPS_OK)
+        self.assertIs(self.store.snapshot()["gps"][0]["moving"], True)
+        self.feed('{"t_ms":22002,"src":"accel","second":21,"moving":false,"avg_dev_g":0.002}',
+                  GPS_OK.replace('"t_ms":21000', '"t_ms":22400'))
+        self.assertIs(self.store.snapshot()["gps"][1]["moving"], False)
+
+    def test_gps_moving_is_none_without_recent_accel(self):
+        self.feed(OPEN_A, GPS_OK)  # accel ще нема
+        self.assertIsNone(self.store.snapshot()["gps"][0]["moving"])
+        self.feed('{"t_ms":1002,"src":"accel","second":0,"moving":true,"avg_dev_g":0.2}', GPS_OK.replace('"t_ms":21000', '"t_ms":30000'))
+        self.assertIsNone(self.store.snapshot()["gps"][1]["moving"])  # accel на 29 с старший за 1,5 с
+
+    def test_event_gets_position_of_nearest_good_gps(self):
+        self.feed(OPEN_A, GPS_OK, '{"t_ms":21400,"src":"accel","event":"IMPACT","magnitude_g":3.1}')
+        ev = self.store.snapshot()["events"][0]
+        self.assertEqual((ev["lat"], ev["lon"]), (50.4501, 30.5234))
+        self.assertEqual(ev["gps_dt_ms"], -400)
+
+    def test_event_picks_closer_of_two_neighbours(self):
+        second = GPS_OK.replace('"t_ms":21000', '"t_ms":23000').replace("50.450100", "50.450900")
+        self.feed(OPEN_A, GPS_OK, second, '{"t_ms":22700,"src":"accel","event":"FREE_FALL","duration_ms":100}')
+        ev = self.store.snapshot()["events"][0]
+        self.assertEqual(ev["lat"], 50.4509)
+
+    def test_event_far_from_any_gps_has_no_position(self):
+        self.feed(OPEN_A, GPS_OK, '{"t_ms":29000,"src":"accel","event":"MOVE_START"}')
+        ev = self.store.snapshot()["events"][0]
+        self.assertNotIn("lat", ev)
+
+    def test_event_ignores_suspicious_gps_and_other_boots(self):
+        self.feed(OPEN_A, GPS_LIMA, '{"t_ms":22100,"src":"accel","event":"MOVE_START"}')
+        self.assertNotIn("lat", self.store.snapshot()["events"][0])  # єдина точка підозріла
+        self.feed(OPEN_B, '{"t_ms":22200,"src":"accel","event":"MOVE_STOP"}')
+        self.assertNotIn("lat", self.store.snapshot()["events"][1])  # GPS іншого запуску не підходить
+
 
 if __name__ == "__main__":
     unittest.main()

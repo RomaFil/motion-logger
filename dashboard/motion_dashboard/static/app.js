@@ -149,7 +149,9 @@ function renderSensors(snap) {
 }
 
 /* ---------- GPS: карта і таблиця ---------- */
-let map = null, validLayer = null, suspectLayer = null, lastValidCount = 0;
+const COLOR_MOVING = "#f0a050", COLOR_STILL = "#1f6feb";
+const EVENT_COLORS = { MOVE_START: "#2e7d32", MOVE_STOP: "#6b7280", FREE_FALL: "#b54708", IMPACT: "#c62828" };
+let map = null, validLayer = null, suspectLayer = null, eventLayer = null, lastValidCount = 0;
 function initMap() {
   const note = document.getElementById("map-note");
   if (typeof L === "undefined") {
@@ -162,16 +164,33 @@ function initMap() {
   L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
   validLayer = L.layerGroup().addTo(map);
   suspectLayer = L.layerGroup().addTo(map);
+  eventLayer = L.layerGroup().addTo(map);
 }
 function reasonsText(p) { return p.reasons.map((r) => REASONS[r] || r).join("; "); }
 function renderGps(snap) {
   const valid = snap.gps.filter((p) => !p.suspicious), suspect = snap.gps.filter((p) => p.suspicious);
   const note = document.getElementById("map-note");
   if (map) {
-    validLayer.clearLayers(); suspectLayer.clearLayers();
-    if (valid.length > 1) L.polyline(valid.map((p) => [p.lat, p.lon]), { color: "#1f6feb", weight: 3 }).addTo(validLayer);
-    valid.forEach((p) => L.circleMarker([p.lat, p.lon], { radius: 4, color: "#1f6feb", fillOpacity: 0.9 })
-      .bindTooltip("#" + p.boot + " · " + fmtTime(p.t_ms) + (p.utc ? " · " + p.utc : "")).addTo(validLayer));
+    validLayer.clearLayers(); suspectLayer.clearLayers(); eventLayer.clearLayers();
+    // трек ділимо на відрізки за станом: «рух» (помаранчевий) і «спокій» (синій); розрив понад 10 с чи інший запуск = нова лінія
+    let run = [], runKey = null, prev = null;
+    const flush = () => {
+      if (run.length > 1) L.polyline(run, { color: runKey === true ? COLOR_MOVING : COLOR_STILL, weight: 3 }).addTo(validLayer);
+      run = [];
+    };
+    valid.forEach((p) => {
+      const key = p.moving === true;
+      const contiguous = prev && p.boot === prev.boot && p.t_ms - prev.t_ms <= 10000;
+      if (!contiguous) flush();
+      else if (key !== runKey) { flush(); run = [[prev.lat, prev.lon]]; }  // нова лінія починається в кінці попередньої
+      runKey = key; run.push([p.lat, p.lon]); prev = p;
+    });
+    flush();
+    // події: маркер у місці найближчої GPS-точки
+    snap.events.filter((e) => e.lat !== undefined).forEach((e) => {
+      L.circleMarker([e.lat, e.lon], { radius: 7, color: EVENT_COLORS[e.event] || "#6b7280", fillColor: EVENT_COLORS[e.event] || "#6b7280", fillOpacity: 0.85, weight: 2 })
+        .bindTooltip(e.event + " · #" + e.boot + " · " + fmtTime(e.t_ms) + (e.magnitude_g !== undefined ? " · " + fmtNum(e.magnitude_g, 2) + " g" : "")).addTo(eventLayer);
+    });
     // підозрілі позиції не з'єднуємо лінією і не вважаємо справжнім треком
     suspect.forEach((p) => L.circleMarker([p.lat, p.lon], { radius: 6, color: "#c62828", fill: false, dashArray: "3 3", weight: 2 })
       .bindTooltip("Підозріла: " + reasonsText(p)).addTo(suspectLayer));
@@ -183,7 +202,8 @@ function renderGps(snap) {
   if (map) {
     note.className = suspect.length && !valid.length ? "note warn" : "note";
     note.textContent = !snap.gps.length ? "Позицій з фіксацією ще нема (без фіксації: " + snap.counters.gps_nofix + ")."
-      : valid.length + " достовірних точок (синя лінія)" + (suspect.length ? ", " + suspect.length + " підозрілих (червоні пунктирні кола, без лінії: сигнал, імовірно, підмінений)" : "") + ".";
+      : valid.length + " достовірних точок: синя лінія — фільтр руху каже «спокій», помаранчева — «рух»; кола на карті — події (зелене MOVE_START, сіре MOVE_STOP, помаранчеве FREE_FALL, червоне IMPACT)"
+        + (suspect.length ? "; " + suspect.length + " підозрілих (червоні пунктирні кола, без лінії: сигнал, імовірно, підмінений)" : "") + ".";
   }
   const body = document.querySelector("#gps-table tbody");
   body.replaceChildren(...snap.gps.slice(-8).reverse().map((p) => {

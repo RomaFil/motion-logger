@@ -1,11 +1,14 @@
 """Сховище в пам'яті: приймає рядки лога, рахує лічильники, тримає події, трек GPS і ряд прискорення."""
 
+import bisect
 import collections
 import threading
 import time
 
 from .parse import GpsChecker, parse_line
 
+MOVING_MATCH_MS = 1500   # GPS-точці ставимо «рух» з останньої секунди accel, якщо вона не далі за стільки
+EVENT_GPS_MS = 3000      # подію кладемо на карту за найближчою GPS-точкою не далі за стільки
 MAX_EVENTS = 500
 MAX_GPS = 5000
 MAX_ACCEL = 3600  # відліків «accel» (по одному на секунду) ≈ година
@@ -119,6 +122,15 @@ class Store:
                 item[key] = obj[key]
         self._events.append(item)
 
+    def _moving_now(self, t_ms):
+        """Що каже фільтр руху в момент t_ms: True/False за останньою секундою accel або None, якщо даних нема."""
+        if not self._accel:
+            return None
+        last = self._accel[-1]
+        if last["boot"] != self.boot_index or abs(last["t_ms"] - t_ms) > MOVING_MATCH_MS:
+            return None
+        return last["moving"]
+
     def _add_gps(self, obj):
         if obj.get("fix") is True and isinstance(obj.get("lat"), (int, float)) \
                 and isinstance(obj.get("lon"), (int, float)):
@@ -128,12 +140,35 @@ class Store:
                 self.gps_suspicious += 1
             self._gps.append({
                 "boot": self.boot_index, "t_ms": obj["t_ms"], "lat": obj["lat"], "lon": obj["lon"],
+                "moving": self._moving_now(obj["t_ms"]),
                 "utc": obj.get("utc"), "sats": obj.get("sats"), "hdop": obj.get("hdop"),
                 "alt_m": obj.get("alt_m"), "speed_knots": obj.get("speed_knots"),
                 "suspicious": bool(reasons), "reasons": reasons,
             })
         else:
             self.gps_nofix += 1
+
+    def _events_with_position(self, events):
+        """Додає до події lat/lon найближчої достовірної GPS-точки (той самий запуск, не далі EVENT_GPS_MS)."""
+        by_boot = {}
+        for p in self._gps:
+            if not p["suspicious"]:
+                by_boot.setdefault(p["boot"], ([], []))
+                by_boot[p["boot"]][0].append(p["t_ms"])
+                by_boot[p["boot"]][1].append(p)
+        out = []
+        for e in events:
+            item = dict(e)
+            times, pts = by_boot.get(e["boot"], ([], []))
+            if times:
+                i = bisect.bisect_left(times, e["t_ms"])
+                near = [j for j in (i - 1, i) if 0 <= j < len(times)]
+                j = min(near, key=lambda k: abs(times[k] - e["t_ms"]))
+                if abs(times[j] - e["t_ms"]) <= EVENT_GPS_MS:
+                    item["lat"], item["lon"] = pts[j]["lat"], pts[j]["lon"]
+                    item["gps_dt_ms"] = pts[j]["t_ms"] - e["t_ms"]
+            out.append(item)
+        return out
 
     # --- знімок для сторінки ------------------------------------------------
     def snapshot(self):
@@ -146,6 +181,7 @@ class Store:
             rate_lines = len(recent) / span if recent else 0.0
             rate_bytes = sum(b for _, b in recent) / span if recent else 0.0
             accel = [a for a in self._accel if a["boot"] == self.boot_index]
+            events = self._events_with_position(list(self._events)[-200:])
             return {
                 "source": dict(self.source),
                 "counters": {
@@ -157,7 +193,7 @@ class Store:
                     "gps_suspicious": self.gps_suspicious, "boots": self.boot_index,
                 },
                 "boot": {"index": self.boot_index, "boot_id": self.boot_id, "unix_ms": self.boot_unix_ms},
-                "events": list(self._events)[-200:],
+                "events": events,
                 "gps": list(self._gps),
                 "accel": accel,
                 "accel2_last": self.accel2_last,
