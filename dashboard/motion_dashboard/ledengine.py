@@ -23,6 +23,8 @@ PATTERNS = ("wait", "capture", "ok", "error", "done", "off")
 # Скрипт для BusyBox ash. Читач stdin пише останню команду у файл, головний цикл раз на крок його перечитує.
 PI_SCRIPT = r"""
 CMD=/tmp/ledcmd; PIDF=/tmp/ledengine.pid
+[ -f $PIDF ] && kill $(cat $PIDF) 2>/dev/null   # лише один рушій: старий інакше воював би з новим за лінії
+sleep 0.3
 kill $(pidof gpioset) 2>/dev/null
 [ -f /run/dash_led.dm ] && kill $(cat /run/dash_led.dm) 2>/dev/null; rm -f /run/dash_led.dm
 /etc/init.d/S99motion_logger stop >/dev/null 2>&1
@@ -32,7 +34,7 @@ WD=$!
 cleanup() { kill $WD 2>/dev/null; kill $RD 2>/dev/null; kill $(pidof gpioset) 2>/dev/null; rm -f $CMD $PIDF; /etc/init.d/S99motion_logger start >/dev/null 2>&1; exit 0; }
 trap cleanup EXIT HUP INT TERM
 exec 3<&0   # фонові завдання в sh отримують stdin=/dev/null, тож читача підключаємо до збереженого дескриптора
-( while read c <&3; do echo "$c" > $CMD; done; echo quit > $CMD ) &
+( while read c <&3; do echo "$c" | tr -d "\r" > $CMD; done; echo quit > $CMD ) &   # \r: Windows-ноутбук присилає рядки з CRLF
 RD=$!
 L() { gpioset -m time -u $1 gpiochip0 22=$2 6=$3 27=$4; }
 cur=off; ph=0
@@ -83,7 +85,7 @@ class LedEngine:
         with self._lock:
             if self.running:
                 return True
-            self._proc = self._popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, bufsize=1)
+            self._proc = self._popen(self.argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
             self.pattern, self.ready = "off", False
             proc = self._proc
 
@@ -91,7 +93,7 @@ class LedEngine:
 
         def pump():
             for line in proc.stdout:
-                if line.strip() == "READY":
+                if (line.decode("utf-8", "replace") if isinstance(line, bytes) else line).strip() == "READY":
                     self.ready = True
                     ready_evt.set()      # решту виводу читаємо далі, щоб канал не заблокувався
             ready_evt.set()              # потік закрито без READY: старт не вдався
@@ -107,7 +109,8 @@ class LedEngine:
             if not self.running:
                 return False
             try:
-                self._proc.stdin.write(pattern + "\n")
+                # Байтами й лише LF: у текстовому режимі на Windows "\n" стає "\r\n", і плата не впізнавала патерн
+                self._proc.stdin.write((pattern + "\n").encode("ascii"))
                 self._proc.stdin.flush()
             except (OSError, ValueError):
                 return False
