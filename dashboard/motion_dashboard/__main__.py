@@ -15,7 +15,7 @@ def parse_region(text):
     return tuple(parts)
 
 
-def main(argv=None):
+def build_parser():
     ap = argparse.ArgumentParser(
         prog="motion_dashboard",
         description="Дашборд подій Motion Logger на ноутбуці: лог з файлу або наживо з Pi по SSH.")
@@ -32,7 +32,11 @@ def main(argv=None):
     ap.add_argument("--port", type=int, default=8765, help="порт дашборда (%(default)s)")
     ap.add_argument("--region", type=parse_region, metavar="LAT_MIN,LAT_MAX,LON_MIN,LON_MAX",
                     help="де позиція вважається достовірною (за замовчуванням Україна)")
-    args = ap.parse_args(argv)
+    return ap
+
+
+def main(argv=None):
+    args = build_parser().parse_args(argv)
 
     store = Store(region=args.region)
     if args.file:

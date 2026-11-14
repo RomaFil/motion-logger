@@ -130,10 +130,12 @@ function renderChart(snap) {
 
   // події поточного запуску
   const evColor = { MOVE_START: "--ev-move", MOVE_STOP: "--ev-stop", FREE_FALL: "--ev-fall", IMPACT: "--ev-impact" };
-  snap.events.filter((e) => e.boot === snap.boot.index && e.t_ms >= t0 && e.t_ms <= t1).forEach((e) => {
+  snap.events.filter((e) => e.boot === snap.boot.index && e.t_ms >= t0 && e.t_ms <= t1).forEach((e, i) => {
     const c = color(evColor[e.event] || "--muted");
     svg.append(svgEl("line", { x1: x(e.t_ms), x2: x(e.t_ms), y1: T, y2: H - B, stroke: c, "stroke-width": "1.5" }));
-    svg.append(svgEl("text", { x: x(e.t_ms) + 3, y: T + 10 }, e.event));
+    // підписи сусідніх подій зсуваємо по висоті, щоб не накладались
+    const right = x(e.t_ms) > W - 90;
+    svg.append(svgEl("text", { x: x(e.t_ms) + (right ? -3 : 3), y: T + 10 + (i % 3) * 12, "text-anchor": right ? "end" : "start" }, e.event));
   });
   note.textContent = "Запуск #" + snap.boot.index + ": " + pts.length + " с, синя крива — середнє відхилення довжини вектора від повільного середнього, g; блідо-синя смуга — фільтр каже «рух».";
 }
@@ -173,6 +175,7 @@ function renderGps(snap) {
     // підозрілі позиції не з'єднуємо лінією і не вважаємо справжнім треком
     suspect.forEach((p) => L.circleMarker([p.lat, p.lon], { radius: 6, color: "#c62828", fill: false, dashArray: "3 3", weight: 2 })
       .bindTooltip("Підозріла: " + reasonsText(p)).addTo(suspectLayer));
+    map.invalidateSize();  // перший опит приходить до того, як контейнер карти отримав розмір
     if (valid.length && lastValidCount === 0) map.fitBounds(L.latLngBounds(valid.map((p) => [p.lat, p.lon])).pad(0.3), { maxZoom: 17 });
     lastValidCount = valid.length;
     if (!valid.length && suspect.length) map.fitBounds(L.latLngBounds(suspect.map((p) => [p.lat, p.lon])).pad(0.5), { maxZoom: 5 });

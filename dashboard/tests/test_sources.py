@@ -88,6 +88,28 @@ class FileSourceTests(unittest.TestCase):
             src.stop()
 
 
+class FileTruncationTests(unittest.TestCase):
+    def test_follow_restarts_after_truncate_in_place(self):
+        # той самий файл (той самий inode), але став коротшим: читати треба з початку
+        d = tempfile.mkdtemp()
+        try:
+            path = os.path.join(d, "motion.jsonl")
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(OPEN + "\n" + ACCEL + "\n")
+            store = Store()
+            src = FileSource(path, store, follow=True, poll_s=0.02)
+            src.start()
+            try:
+                self.assertTrue(wait_for(lambda: store.snapshot()["counters"]["lines"] == 2))
+                with open(path, "w", encoding="utf-8", newline="") as f:
+                    f.write('{"t_ms":50,"src":"log","event":"open","boot_id":"bbbb","unix_ms":1794665999000}\n')
+                self.assertTrue(wait_for(lambda: store.snapshot()["counters"]["boots"] == 2))
+            finally:
+                src.stop()
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
+
+
 class CommandSourceTests(unittest.TestCase):
     def script(self, body):
         return [sys.executable, "-c", body]

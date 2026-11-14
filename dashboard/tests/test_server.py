@@ -1,9 +1,11 @@
+import inspect
 import json
 import threading
 import unittest
 import urllib.error
 import urllib.request
 
+from motion_dashboard.__main__ import build_parser
 from motion_dashboard.server import make_server
 from motion_dashboard.store import Store
 
@@ -31,7 +33,10 @@ class ServerTests(unittest.TestCase):
         return urllib.request.urlopen("http://127.0.0.1:%d%s" % (self.port, path), timeout=5)
 
     def test_binds_to_loopback_by_default(self):
+        # сторінка без пароля: типово слухає лише цей комп'ютер
         self.assertEqual(self.server.server_address[0], "127.0.0.1")
+        self.assertEqual(inspect.signature(make_server).parameters["host"].default, "127.0.0.1")
+        self.assertEqual(build_parser().parse_args(["--file", "x"]).host, "127.0.0.1")
 
     def test_state_json(self):
         r = self.get("/api/state")
