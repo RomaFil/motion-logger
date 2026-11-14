@@ -167,3 +167,9 @@ dialog::backdrop { background: rgba(10, 16, 25, .55); }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }
 
 .table-wrap + h2 { margin-top: 1.6rem; }
+
+.checks { list-style: none; margin: .4rem 0; padding: 0; display: grid; gap: .3rem; }
+.checks li { display: grid; grid-template-columns: 1.4rem 1fr auto; gap: .5rem; align-items: baseline; padding: .35rem 0; border-bottom: 1px solid var(--line-soft); }
+.checks .mark { font-weight: 700; } .checks .pass { color: var(--ok); } .checks .fail { color: var(--bad); }
+.check-inline { display: flex !important; align-items: center; gap: .5rem; grid-auto-flow: column; }
+@media (max-width: 900px) { .nav button { font-size: .6rem; } }

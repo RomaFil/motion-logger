@@ -111,6 +111,40 @@
       <p class="note" id="events-empty" hidden>Подій ще нема.</p>
     </section>
 
+    <!-- Калібрування -->
+    <section class="view" id="view-calib" aria-labelledby="h-calib" hidden>
+      <h1 id="h-calib">Калібрування</h1>
+      <p class="lead">Нерухомий датчик не показує ідеальних нуля й 1 g: у гіроскопа є постійне «обертання», а довжина вектора прискорення відхиляється від 1 g. Калібрування запам'ятовує ці поправки за хвилину спокою. Вони діють у дашборді (показ, аналіз руху, 3D); лог на платі лишається сирим.</p>
+      <section class="block">
+        <h2>Чи стоїть плата зараз</h2>
+        <p class="note">Друга думка за двома датчиками (вікно ≈ 5 с), незалежно від фільтра руху на платі.</p>
+        <ul class="checks" id="cal-checks"></ul>
+        <p class="result" id="cal-verdict"></p>
+      </section>
+      <section class="block">
+        <h2>Поточні показання</h2>
+        <div class="table-wrap"><table id="cal-live"><thead><tr><th>Величина</th><th>Сире значення</th><th>З поправкою</th><th>Має бути в спокої</th></tr></thead><tbody></tbody></table></div>
+      </section>
+      <section class="block">
+        <h2>Калібрувати</h2>
+        <form id="cal-form" class="form">
+          <div class="row">
+            <label>Скільки секунд вимірювати
+              <select id="cal-window"><option value="30">30 с</option><option value="60" selected>60 с</option><option value="120">120 с</option></select>
+            </label>
+            <label class="check-inline"><input type="checkbox" id="cal-level"> Плата лежить рівно (скинути нахил X і Y)</label>
+          </div>
+          <div class="row">
+            <button type="submit" class="btn primary" id="cal-run">Калібрувати за останні секунди</button>
+            <button type="button" class="btn" id="cal-reset">Скинути калібрування</button>
+          </div>
+          <p class="note">Постав плату на тверду поверхню й не торкайся її весь час вимірювання; дашборд бере останні N секунд, тож спершу почекай стільки ж. Якщо плата рухалась чи тремтіла, калібрування відхилиться з поясненням. Зсув нуля гіроскопа «пливе» з температурою: після зміни більш як на 5 °C калібруй знову.</p>
+        </form>
+        <p class="result" id="cal-result" role="status"></p>
+        <dl class="facts" id="cal-facts"></dl>
+      </section>
+    </section>
+
     <!-- Керування -->
     <section class="view" id="view-control" aria-labelledby="h-control" hidden>
       <h1 id="h-control">Керування платою</h1>

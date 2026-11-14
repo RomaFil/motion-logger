@@ -147,7 +147,7 @@ def gps_path_length_m(points):
     return total
 
 
-def analyze_session(session, accel, accel2, gyro, gps, speed_ms=None):
+def analyze_session(session, accel, accel2, gyro, gps, speed_ms=None, bias=None, accel_fix=None):
     """Підсумок сеансу руху лише за датчиками. Повертає словник або None, якщо гіроскопа нема.
 
     Напрям: yaw_rate = (ω − зміщення) · ĝ, де ĝ — одиничний вектор «вгору» з ADXL345 (згладжений). Припущення:
@@ -155,7 +155,11 @@ def analyze_session(session, accel, accel2, gyro, gps, speed_ms=None):
     (вісь, навколо якої гіроскоп обертався під час ходьби по колу, збіглась із Z акселерометра в межах 10°).
     """
     boot, t0, t1 = session["boot"], session["start_ms"] - 500, session["end_ms"] + 500
-    bias, bias_n = estimate_gyro_bias(gyro, accel, boot)
+    if bias is None:
+        bias, bias_n = estimate_gyro_bias(gyro, accel, boot)
+        bias_source = "оцінка за спокоєм"
+    else:
+        bias_n, bias_source = 0, "калібрування"
 
     g_rows = sorted((g for g in gyro if g["boot"] == boot and t0 <= g["t_ms"] <= t1
                      and None not in (g.get("x_dps"), g.get("y_dps"), g.get("z_dps"))),
@@ -187,7 +191,7 @@ def analyze_session(session, accel, accel2, gyro, gps, speed_ms=None):
         a = _nearest(a2, a2_t, g["t_ms"])
         amag = None
         if a is not None:
-            raw = (a["x_g"], a["y_g"], a["z_g"])
+            raw = accel_fix(a["x_g"], a["y_g"], a["z_g"]) if accel_fix else (a["x_g"], a["y_g"], a["z_g"])
             amag = math.sqrt(raw[0] ** 2 + raw[1] ** 2 + raw[2] ** 2)
             gu = _unit(raw)
             if gu is not None:
@@ -229,7 +233,7 @@ def analyze_session(session, accel, accel2, gyro, gps, speed_ms=None):
         "samples": samples, "path": path,
         "yaw_total_deg": round(cum, 1), "turns": round(cum / 360.0, 2),
         "direction": "проти годинникової" if cum > 0 else "за годинниковою",
-        "gyro_bias": [round(v, 2) for v in bias], "bias_samples": bias_n,
+        "gyro_bias": [round(v, 2) for v in bias], "bias_samples": bias_n, "bias_source": bias_source,
         "speed_ms": round(speed, 2), "speed_source": speed_source,
         "dev_mean_g": round(sum(devs) / len(devs), 3) if devs else None,
         "dev_max_g": round(max(devs), 3) if devs else None,

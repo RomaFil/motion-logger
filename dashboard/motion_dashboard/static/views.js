@@ -56,6 +56,7 @@
     var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs);
     var y0 = opts.yMin != null ? opts.yMin : Math.min.apply(null, ys), y1 = opts.yMax != null ? opts.yMax : Math.max.apply(null, ys);
     if (x1 === x0) x1 = x0 + 1;
+    if (opts.yAtLeast != null && y1 < opts.yAtLeast) y1 = opts.yAtLeast;   // не розтягуємо шум на весь графік
     if (y1 === y0) { y1 = y0 + 1; y0 = y0 - 1; }
     var pad = (y1 - y0) * 0.06; if (opts.yMin == null) y0 -= pad; if (opts.yMax == null) y1 += pad;
     var sx = function (x) { return L + (x - x0) / (x1 - x0) * (W - L - R); };
@@ -69,6 +70,11 @@
     [0, 0.5, 1].forEach(function (f) {
       var xv = x0 + (x1 - x0) * f, lab = svg("text", { x: sx(xv), y: H - 6, "text-anchor": f === 0 ? "start" : f === 1 ? "end" : "middle" });
       lab.textContent = xFmt(xv); el.appendChild(lab);
+    });
+    (opts.hlines || []).forEach(function (hl) {
+      if (hl.y < y0 || hl.y > y1) return;
+      el.appendChild(svg("line", { x1: L, x2: W - R, y1: sy(hl.y), y2: sy(hl.y), stroke: hl.color, "stroke-width": 1, "stroke-dasharray": "5 4" }));
+      var t = svg("text", { x: W - R - 2, y: sy(hl.y) - 3, "text-anchor": "end", fill: hl.color }); t.textContent = hl.label; el.appendChild(t);
     });
     if (y0 < 0 && y1 > 0) el.appendChild(svg("line", { x1: L, x2: W - R, y1: sy(0), y2: sy(0), "class": "axis" }));
     series.forEach(function (s) {

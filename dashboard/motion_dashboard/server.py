@@ -14,6 +14,7 @@ import secrets
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
+from .calibration import CalibrationError
 from .control import ControlError
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -55,7 +56,9 @@ def make_handler(store, control=None, token=None, extra_hosts=()):
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")
+            # Плитки OpenStreetMap без Referer відповідають 403 «Access blocked» (їхня політика), тож referrer не вимикаємо:
+            # стороннім сайтам піде лише origin http://127.0.0.1:порт (без шляху й параметрів).
+            self.send_header("Referrer-Policy", "strict-origin-when-cross-origin")
             if ctype.startswith("text/html"):
                 self.send_header("Content-Security-Policy", CSP)
             self.end_headers()
@@ -133,7 +136,8 @@ def make_handler(store, control=None, token=None, extra_hosts=()):
                 return
             path = urlsplit(self.path).path
             prefix = "/api/control/"
-            if not path.startswith(prefix):
+            cal_prefix = "/api/calibration/"
+            if not (path.startswith(prefix) or path.startswith(cal_prefix)):
                 return self._send(405, b"method not allowed\n", "text/plain; charset=utf-8")
             origin = self.headers.get("Origin")
             if origin and _host_only(urlsplit(origin).netloc) != _host_only(self.headers.get("Host")):
@@ -155,13 +159,29 @@ def make_handler(store, control=None, token=None, extra_hosts=()):
                 return self._json(400, {"error": "Тіло не є JSON."})
             if not isinstance(args, dict):
                 return self._json(400, {"error": "Очікується JSON-об'єкт."})
+            if path.startswith(cal_prefix):
+                return self._calibration(path[len(cal_prefix):], args)
             self._control(path[len(prefix):], args)
+
+        def _calibration(self, action, args):
+            try:
+                if action == "run":
+                    res = store.calibrate(args.get("window_s", 60), bool(args.get("level")))
+                    return self._json(200, {"ok": True, "calibration": res})
+                if action == "reset":
+                    store.calibration_reset()
+                    return self._json(200, {"ok": True})
+            except CalibrationError as e:
+                return self._json(409, {"ok": False, "error": str(e)})
+            except (TypeError, ValueError):
+                return self._json(400, {"ok": False, "error": "Некоректні параметри."})
+            return self._json(404, {"ok": False, "error": "Невідома дія."})
 
     return Handler
 
 
 def make_server(store, host="127.0.0.1", port=8765, control=None, token=None):
-    if control is not None and not token:
+    if not token:
         token = secrets.token_urlsafe(24)
     server = ThreadingHTTPServer((host, port), make_handler(store, control, token, extra_hosts=(host,)))
     server.dash_token = token

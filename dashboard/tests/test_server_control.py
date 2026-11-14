@@ -66,6 +66,8 @@ class ControlServerTests(unittest.TestCase):
         self.assertIn(TOKEN.encode(), data)
         self.assertNotIn(b"__DASH_TOKEN__", data)
         self.assertIn("default-src 'self'", resp.getheader("Content-Security-Policy"))
+        # без Referer плитки OpenStreetMap відповідають 403 «Access blocked»: заголовок не має бути no-referrer
+        self.assertEqual(resp.getheader("Referrer-Policy"), "strict-origin-when-cross-origin")
 
     def test_state_reports_control_enabled(self):
         self.assertTrue(json.loads(self.req("GET", "/api/state")[1])["control"]["enabled"])

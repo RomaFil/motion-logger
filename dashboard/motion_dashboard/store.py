@@ -5,7 +5,8 @@ import collections
 import threading
 import time
 
-from . import analysis
+from . import analysis, stillness
+from .calibration import Calibration
 from .parse import GpsChecker, parse_line
 
 MOVING_MATCH_MS = 1500   # GPS-точці ставимо «рух» з останньої секунди accel, якщо вона не далі за стільки
@@ -16,13 +17,16 @@ MAX_ACCEL = 14400  # відліків «accel» (по одному на секу
 MAX_SENSOR = 14400  # відліків accel2 і gyro (по одному на секунду) ≈ 4 години
 MAX_RAW = 400      # останніх «сирих» рядків для вкладки «Сирі дані»
 RATE_WINDOW_S = 10.0
+LOG_RATE_WINDOW_MS = 10000  # частоту рядків рахуємо за останні 10 с часу лога
 BIAS_REFRESH_S = 30.0  # зміщення нуля гіроскопа перерахунок не частіше
 SEEN_LIMIT = 50000
 
 
 class Store:
-    def __init__(self, region=None, clock=time.monotonic):
+    def __init__(self, region=None, clock=time.monotonic, calibration=None):
         self._lock = threading.Lock()
+        self.calibration = calibration if calibration is not None else Calibration(None)
+        self._log_times = collections.deque()   # t_ms рядків поточного запуску: частота за часом лога, а не за прибуттям
         self._clock = clock
         self._checker = GpsChecker(region) if region else GpsChecker()
         self._events = collections.deque(maxlen=MAX_EVENTS)
@@ -99,6 +103,10 @@ class Store:
 
         src = obj["src"]
         self._raw.append(obj)
+        if src != "log" and isinstance(obj.get("t_ms"), (int, float)):
+            self._log_times.append(obj["t_ms"])
+            while self._log_times and self._log_times[0] <= obj["t_ms"] - LOG_RATE_WINDOW_MS:   # півінтервал (t−10 с, t]: рівно 10 с
+                self._log_times.popleft()
         if src == "log" and obj.get("event") == "open":
             self._new_boot(obj)
         elif src == "accel" and isinstance(obj.get("event"), str):
@@ -124,6 +132,7 @@ class Store:
             self.boot_unix_ms = obj.get("unix_ms")
             self._checker.new_boot(obj)
             self.phase = "waiting"
+            self._log_times.clear()
             self._seen.clear()
             self._seen_order.clear()
 
@@ -209,13 +218,28 @@ class Store:
             rows = [r for r in self._raw if src in (None, "", "all") or r.get("src") == src]
             return list(reversed(rows[-limit:]))
 
+    def _bias_and_fix(self):
+        """Поправки для аналізу: з калібрування, якщо воно є, інакше None (аналіз сам оцінить зміщення за спокоєм)."""
+        cal = self.calibration
+        return (cal.gyro_bias, cal.correct_accel) if cal.gyro_bias else (None, None)
+
+    def calibrate(self, window_s=60, level=False):
+        with self._lock:
+            gyro, accel2, accel, boot = list(self._gyro), list(self._accel2), list(self._accel), self.boot_index
+            return self.calibration.compute(gyro, accel2, accel, boot, window_s, level)
+
+    def calibration_reset(self):
+        with self._lock:
+            self.calibration.reset()
+
     def sessions(self):
         """Сеанси руху всіх запусків, нові першими (лише підсумки, без відліків)."""
         with self._lock:
             accel, accel2, gyro, gps = list(self._accel), list(self._accel2), list(self._gyro), list(self._gps)
         out = []
+        bias, fix = self._bias_and_fix()
         for sess in analysis.find_sessions(accel):
-            res = analysis.analyze_session(sess, accel, accel2, gyro, gps)
+            res = analysis.analyze_session(sess, accel, accel2, gyro, gps, bias=bias, accel_fix=fix)
             if res is not None:
                 out.append(analysis.session_summary(res))
         out.reverse()
@@ -226,7 +250,8 @@ class Store:
             accel, accel2, gyro, gps = list(self._accel), list(self._accel2), list(self._gyro), list(self._gps)
         for sess in analysis.find_sessions(accel):
             if sess["boot"] == boot and sess["start_ms"] == start_ms:
-                res = analysis.analyze_session(sess, accel, accel2, gyro, gps, speed_ms=speed_ms)
+                bias, fix = self._bias_and_fix()
+                res = analysis.analyze_session(sess, accel, accel2, gyro, gps, speed_ms=speed_ms, bias=bias, accel_fix=fix)
                 if res is not None:
                     pts = [p for p in gps if p["boot"] == boot and start_ms <= p["t_ms"] <= sess["end_ms"]]
                     res["gps"] = [{"t_ms": p["t_ms"], "lat": p["lat"], "lon": p["lon"], "suspicious": p["suspicious"]}
@@ -252,8 +277,17 @@ class Store:
             last_accel = self._accel[-1] if self._accel and self._accel[-1]["boot"] == self.boot_index else None
             if self._bias_cache[0] is None or self._bias_cache[1][1] == 0 or now - self._bias_cache[0] > BIAS_REFRESH_S:
                 self._bias_cache = (now, analysis.estimate_gyro_bias(list(self._gyro), list(self._accel), self.boot_index))
+            est_bias = list(self._bias_cache[1][0])
+            cal_bias = self.calibration.gyro_bias
+            bias_now = list(cal_bias) if cal_bias else est_bias
+            temp_now = self.gyro_last.get("temp_c") if self.gyro_last else None
+            log_n = len(self._log_times)
+            log_span = (self._log_times[-1] - self._log_times[0]) / 1000.0 if log_n > 1 else 0.0
             snap = {
-                "gyro_bias": list(self._bias_cache[1][0]),
+                "gyro_bias": bias_now, "gyro_bias_source": "калібрування" if cal_bias else "оцінка за спокоєм",
+                "calibration": self.calibration.summary(temp_now),
+                "rate_log_lines_s": round(log_n / max(1.0, min(LOG_RATE_WINDOW_MS / 1000.0, log_span + 1.0)), 2),
+                "stillness": stillness.assess(self._accel, self._accel2, self._gyro, bias_now, self.boot_index),
                 "phase": self.phase, "gps_row_last": self.gps_row_last,
                 "gps_last": last_gps, "gps_last_good": last_good, "accel_last": last_accel,
                 "source": dict(self.source),

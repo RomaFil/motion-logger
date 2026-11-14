@@ -3,6 +3,7 @@
 import argparse
 import sys
 
+from .calibration import Calibration, default_path
 from .control import Control, make_ssh_runner
 from .server import make_server
 from .sources import CommandSource, DEFAULT_REMOTE_LOG, FileSource, ssh_command
@@ -31,6 +32,8 @@ def build_parser():
                     help="додатковий аргумент для ssh, можна повторювати (наприклад -i, ключ)")
     ap.add_argument("--no-control", action="store_true",
                     help="з --ssh: вимкнути вкладку «Керування» (Wi-Fi, світлодіоди, перезапуск); лише перегляд")
+    ap.add_argument("--calibration", metavar="ФАЙЛ", default=default_path(),
+                    help="де зберігати калібрування гіроскопа й акселерометра (за замовчуванням %(default)s)")
     ap.add_argument("--host", default="127.0.0.1", help="адреса, на якій слухає дашборд (%(default)s)")
     ap.add_argument("--port", type=int, default=8765, help="порт дашборда (%(default)s)")
     ap.add_argument("--region", type=parse_region, metavar="LAT_MIN,LAT_MAX,LON_MIN,LON_MAX",
@@ -41,7 +44,7 @@ def build_parser():
 def main(argv=None):
     args = build_parser().parse_args(argv)
 
-    store = Store(region=args.region)
+    store = Store(region=args.region, calibration=Calibration(args.calibration))
     if args.file:
         source = FileSource(args.file, store, follow=not args.no_follow)
     else:

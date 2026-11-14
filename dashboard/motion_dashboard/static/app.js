@@ -12,10 +12,11 @@
     motion: "M3 12h4l3-8 4 16 3-8h4",
     map: "M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10zM12 8.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
     events: "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01",
+    calib: "M12 3v4M12 17v4M3 12h4M17 12h4M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
     control: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
     raw: "M4 5h16v14H4zM4 10h16M10 5v14"
   };
-  var TABS = [["now", "Зараз"], ["motion", "Рух"], ["map", "Карта"], ["events", "Події"], ["control", "Керування"], ["raw", "Сирі дані"]];
+  var TABS = [["now", "Зараз"], ["motion", "Рух"], ["map", "Карта"], ["events", "Події"], ["calib", "Калібр."], ["control", "Керування"], ["raw", "Сирі дані"]];
   var STATUS_TEXT = { idle: "очікування", connecting: "підключення…", connected: "підключено", reconnecting: "перепідключення…",
     reading: "читання файлу", waiting: "чекаю файл", finished: "файл прочитано", stopped: "зупинено", error: "помилка" };
   var REASONS = { utc_far_from_clock: "час UTC з GPS не збігається з годинником Pi", outside_region: "позиція поза очікуваним регіоном", jump: "стрибок позиції швидше за 100 м/с" };
@@ -45,6 +46,7 @@
     if (id === "motion") window.MotionView.activate();
     if (id === "map") { initMap(); pollMap(); }
     if (id === "events") renderEvents();
+    if (id === "calib") renderCalib();
     if (id === "control") { Control.ready = false; Control.activate(); }
     if (id === "raw") { pollRaw(); renderCounters(); }
     renderState();
@@ -66,6 +68,21 @@
     $("rail-foot").textContent = snap.boot.index ? "Запуск плати №" + snap.boot.index : "";
   }
 
+  // Поправка акселерометра з калібрування (якщо є): (сире − зміщення) · масштаб.
+  function corrected(a2) {
+    var c = snap && snap.calibration;
+    if (!c) return [a2.x_g, a2.y_g, a2.z_g];
+    return [(a2.x_g - c.accel_offset[0]) * c.accel_scale, (a2.y_g - c.accel_offset[1]) * c.accel_scale, (a2.z_g - c.accel_offset[2]) * c.accel_scale];
+  }
+  // У спокої одиничний відлік ADXL345 шумить на ±0,03 g (≈ 2°): без згладжування модель «тремтить». Згладжуємо
+  // сильно, коли плата стоїть, і слабко, коли рухається.
+  var upSmooth = null;
+  function smoothUp(v, moving) {
+    var k = moving ? 0.6 : 0.06;
+    upSmooth = upSmooth ? [0, 1, 2].map(function (i) { return upSmooth[i] + (v[i] - upSmooth[i]) * k; }) : v.slice();
+    return upSmooth;
+  }
+
   function renderNow() {
     if (!snap) return;
     var a2 = snap.accel2_last, g = snap.gyro_last, ac = snap.accel_last, c = snap.counters;
@@ -73,7 +90,7 @@
     var flowing = c.rate_lines_s > 0 || (snap.source.kind === "file" && snap.source.status === "finished");
     if (a2 && typeof a2.z_g === "number") {
       var mag = Math.hypot(a2.x_g, a2.y_g, a2.z_g), tilt = Math.acos(Math.max(-1, Math.min(1, a2.z_g / (mag || 1)))) * 180 / Math.PI;
-      board.setPose([a2.x_g, a2.y_g, a2.z_g], undefined, false);
+      board.setPose(smoothUp(corrected(a2), ac && ac.moving), undefined, false);
       parts.push("нахил плати " + num(tilt, 0) + "°");
     }
     if (g && typeof g.x_dps === "number") {
@@ -108,7 +125,10 @@
     var evTxt = Object.keys(c.events).map(function (k) { return (U.EVENT_NAMES[k] || k) + " " + c.events[k]; }).join(", ");
     items.push(fact("Події", String(c.events_total), evTxt || "ще не було"));
     items.push(c.rate_lines_s > 40 ? fact("Запис", "Читаю історію…", "дашборд наздоганяє лог з плати") :
-      fact("Запис", num(c.rate_lines_s, 1) + " рядків/с", num(c.bytes / 1048576, 2) + " МБ прочитано"));
+      fact("Запис", num(snap.rate_log_lines_s, 0) + " рядки/с", "за часом лога (accel, accel2, gyro, gps по одному на секунду); прочитано " + num(c.bytes / 1048576, 2) + " МБ"));
+    var sl = snap.stillness;
+    if (sl) items.push(fact("Датчики кажуть", sl.still ? "Стоїть" : "Рухається", sl.still ? "відхилення " + num(sl.dev_g, 3) + " g, обертання " + num(sl.gyro_peak_dps, 1) + " °/с" : sl.reasons.join("; "),
+      sl.still === !(snap.accel_last && snap.accel_last.moving) ? "" : "warn"));
     if (g && g.temp_c != null) items.push(fact("Температура датчика", num(g.temp_c, 1) + " °C", "MPU6050"));
     items.push(fact("Лог", c.lines + " рядків", c.bad_lines ? "пошкоджених: " + c.bad_lines : "пошкоджених нема"));
     clear(f); items.forEach(function (i) { f.appendChild(i); });
@@ -126,8 +146,8 @@
     if (tab !== "now") return Promise.resolve();
     return getJSON("/api/series?tail=300").then(function (s) {
       var pts = s.accel.filter(function (a) { return a.avg_dev_g != null; }).map(function (a) { return [(a.t_ms - s.accel[s.accel.length - 1].t_ms) / 1000, a.avg_dev_g]; });
-      U.lineChart($("now-chart"), [{ points: pts, color: "#d98a00", fill: true }], { yMin: 0, xFmt: function (v) { return num(Math.round(v / 60 * 10) / 10, 1) + " хв"; } });
-      $("now-chart-note").textContent = "Висота лінії — наскільки різко рухалась плата за секунду (g). Вище 0,03 g фільтр вважає, що почався рух.";
+      U.lineChart($("now-chart"), [{ points: pts, color: "#d98a00", fill: true }], { yMin: 0, yAtLeast: 0.05, hlines: [{ y: 0.03, label: "поріг руху 0,03 g", color: "#c8433a" }, { y: 0.015, label: "вихід 0,015 g", color: "#8a95a5" }], yFmt: function (v) { return num(v, 3); }, xFmt: function (v) { return num(Math.round(v / 60 * 10) / 10, 1) + " хв"; } });
+      $("now-chart-note").textContent = "Висота лінії — наскільки різко рухалась плата за секунду (g). Шкала фіксована до порога руху: нерухома плата дає лінію біля нуля (≈ 0,002 g, шум датчика), а не «рух». Вище червоної лінії 0,03 g фільтр вважає, що почався рух.";
     }).catch(function () {});
   }
 
@@ -142,7 +162,7 @@
     var rows = snap.events.filter(function (e) { return eventFilter === "all" || e.event === eventFilter; }).slice().reverse();
     rows.slice(0, 200).forEach(function (e) {
       var det = [];
-      if (e.duration_ms != null) det.push("тривало " + num(e.duration_ms / 1000, 1) + " с");
+      if (e.duration_ms != null) det.push("тривало " + num(e.duration_ms / 1000, 1) + " с" + (e.event === "MOVE_STOP" && e.duration_ms < 2000 ? " (короткий, схоже на дотик)" : ""));
       if (e.magnitude_g != null) det.push(num(e.magnitude_g, 2) + " g");
       if (e.lat != null) det.push("є позиція GPS");
       body.appendChild(h("tr", {}, h("td", { text: "№" + e.boot + " · " + clock(e.t_ms) }),
@@ -221,7 +241,7 @@
     if (!snap) return;
     var c = snap.counters, f = $("raw-counters"); clear(f);
     [["Рядків прийнято", c.lines], ["Пошкоджених", c.bad_lines], ["Дублів відкинуто", c.duplicates], ["Обсяг", num(c.bytes / 1048576, 2) + " МБ"],
-     ["Швидкість", num(c.rate_lines_s, 1) + " рядків/с"], ["GPS з позицією", c.gps_fix], ["GPS без позиції", c.gps_nofix], ["Запусків плати", c.boots]]
+     ["Швидкість (за часом лога)", num(snap.rate_log_lines_s, 0) + " рядки/с"], ["GPS з позицією", c.gps_fix], ["GPS без позиції", c.gps_nofix], ["Запусків плати", c.boots]]
       .forEach(function (x) { f.appendChild(fact(x[0], String(x[1]))); });
   }
 
@@ -233,9 +253,10 @@
       if (d.showModal) d.showModal(); else resolve(window.confirm(text));
     });
   }
-  function ctl(action, args) {
+  function ctl(action, args) { return postJSON("/api/control/" + action, args); }
+  function postJSON(url, args) {
     var token = document.querySelector('meta[name="dash-token"]').content;
-    return fetch("/api/control/" + action, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "X-Dash-Token": token }, body: JSON.stringify(args || {}) })
+    return fetch(url, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "X-Dash-Token": token }, body: JSON.stringify(args || {}) })
       .then(function (r) { return r.json().then(function (j) { j.status = r.status; return j; }); })
       .catch(function () { return { ok: false, error: "Дашборд не відповідає." }; });
   }
@@ -340,8 +361,57 @@
     });
   }
 
+  // ---------------------------------------------------------------------------------- калібрування
+  function check(label, pass, detail) {
+    return h("li", {}, h("span", { "class": "mark " + (pass ? "pass" : "fail"), text: pass ? "✓" : "✗" }), h("span", { text: label }), h("span", { "class": "note", text: detail }));
+  }
+  function renderCalib() {
+    if (!snap) return;
+    var sl = snap.stillness, ul = $("cal-checks"); clear(ul);
+    if (!sl) { ul.appendChild(h("li", {}, h("span"), h("span", { "class": "note", text: "Даних ще замало (потрібно кілька секунд)." }), h("span"))); $("cal-verdict").textContent = ""; }
+    else {
+      ul.appendChild(check("Відхилення прискорення мале", sl.dev_g < 0.012, num(sl.dev_g, 4) + " g (норма < 0,012)"));
+      ul.appendChild(check("Гіроскоп не обертається (з поправкою)", sl.gyro_mean_dps < 1.5 && sl.gyro_peak_dps < 4, "середнє " + num(sl.gyro_mean_dps, 2) + ", пік " + num(sl.gyro_peak_dps, 2) + " °/с"));
+      ul.appendChild(check("Вектор прискорення стабільний", sl.accel_sd_g < 0.05, "σ " + num(sl.accel_sd_g, 3) + " g (норма < 0,05)"));
+      var v = $("cal-verdict"); v.className = "result " + (sl.still ? "ok" : "bad");
+      v.textContent = sl.still ? "Плата стоїть. Можна калібрувати." : "Плата не в спокої: " + sl.reasons.join("; ") + ".";
+    }
+    var g = snap.gyro_last, a2 = snap.accel2_last, c = snap.calibration, tb = $("cal-live").querySelector("tbody"); clear(tb);
+    if (g && a2 && typeof g.x_dps === "number" && typeof a2.x_g === "number") {
+      var b = c ? c.gyro_bias : [0, 0, 0], ca = corrected(a2);
+      ["x", "y", "z"].forEach(function (k, i) {
+        tb.appendChild(h("tr", {}, h("td", { text: "Гіроскоп " + k.toUpperCase() + ", °/с" }), h("td", { text: num(g[k + "_dps"], 2) }), h("td", { text: num(g[k + "_dps"] - b[i], 2) }), h("td", { text: "0" })));
+      });
+      var m0 = Math.hypot(a2.x_g, a2.y_g, a2.z_g), m1 = Math.hypot(ca[0], ca[1], ca[2]);
+      tb.appendChild(h("tr", {}, h("td", { text: "Довжина вектора прискорення, g" }), h("td", { text: num(m0, 3) }), h("td", { text: num(m1, 3) }), h("td", { text: "1,000" })));
+      ["x", "y"].forEach(function (k, i) {
+        tb.appendChild(h("tr", {}, h("td", { text: "Прискорення " + k.toUpperCase() + ", g" }), h("td", { text: num(a2[k + "_g"], 3) }), h("td", { text: num(ca[i], 3) }), h("td", { text: "0 (якщо плата лежить рівно)" })));
+      });
+    }
+    var f = $("cal-facts"); clear(f);
+    if (!c) f.appendChild(fact("Статус", "Не відкалібровано", "дашборд сам оцінює нуль гіроскопа за спокоєм (" + (snap.gyro_bias || []).map(function (x) { return num(x, 2); }).join("; ") + " °/с)", "warn"));
+    else {
+      f.appendChild(fact("Статус", "Відкалібровано", new Date(c.created_unix * 1000).toLocaleString("uk-UA") + " · " + c.window_s + " с · " + c.samples + " відліків", "ok"));
+      f.appendChild(fact("Нуль гіроскопа", c.gyro_bias.map(function (x) { return num(x, 2); }).join("; ") + " °/с", "шум σ " + c.gyro_noise_dps.map(function (x) { return num(x, 2); }).join("; ")));
+      f.appendChild(fact("Акселерометр", "масштаб " + num(c.accel_scale, 3), "зміщення " + c.accel_offset.map(function (x) { return num(x, 3); }).join("; ") + " g" + (c.level ? " (плата лежала рівно)" : "")));
+      f.appendChild(fact("Температура датчика", c.temp_c != null ? num(c.temp_c, 1) + " °C" : "—", c.temp_warning ? "температура змінилась більш як на 5 °C: калібруй знову" : "нуль гіроскопа «пливе» з температурою", c.temp_warning ? "warn" : ""));
+    }
+  }
+  function bindCalib() {
+    $("cal-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      busy($("cal-run"), postJSON("/api/calibration/run", { window_s: +$("cal-window").value, level: $("cal-level").checked })).then(function (r) {
+        say("cal-result", r.ok, r.ok ? "Готово: нуль гіроскопа " + r.calibration.gyro_bias.map(function (x) { return num(x, 2); }).join("; ") + " °/с, довжина вектора прискорення була " + num(r.calibration.raw_accel_magnitude_g, 3) + " g." : r.error);
+        getJSON("/api/state").then(function (s) { snap = s; renderCalib(); });
+      });
+    });
+    $("cal-reset").addEventListener("click", function () {
+      postJSON("/api/calibration/reset", {}).then(function (r) { say("cal-result", r.ok, r.ok ? "Калібрування скинуто." : r.error); getJSON("/api/state").then(function (s) { snap = s; renderCalib(); }); });
+    });
+  }
+
   // ---------------------------------------------------------------------------------- цикл опитування
-  function renderState() { if (tab === "control" && snap && !Control.ready) Control.activate(); renderConn(); renderNow(); if (tab === "events") renderEvents(); if (tab === "raw") renderCounters(); }
+  function renderState() { if (tab === "calib") renderCalib(); if (tab === "control" && snap && !Control.ready) Control.activate(); renderConn(); renderNow(); if (tab === "events") renderEvents(); if (tab === "raw") renderCounters(); }
   var busyPoll = false, tick = 0;
   function poll() {
     if (busyPoll || document.hidden) return;
@@ -360,6 +430,7 @@
   board = window.Board3D.create($("board-live"));
   window.MotionView.init();
   bindControl();
+  bindCalib();
   $("raw-src").addEventListener("change", pollRaw);
   window.addEventListener("hashchange", function () { show(location.hash.slice(1)); });
   show(location.hash.slice(1) || "now");

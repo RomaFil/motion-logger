@@ -91,10 +91,14 @@
       return "rgb(" + Math.min(255, Math.round(r * f)) + "," + Math.min(255, Math.round(g * f)) + "," + Math.min(255, Math.round(b * f)) + ")";
     }
 
+    var CAM_Y = -(520 + 120);   // положення камери по осі глибини у системі виду (див. project)
+    /* Видимі грані одного паралелепіпеда. Видимість рахуємо з урахуванням перспективи (від позиції камери), а не за
+       напрямом погляду: інакше біля країв кадру грані «блимають». Паралелепіпед опуклий, тож усередині однієї
+       деталі досить відкинути зворотні грані й намалювати решту від дальньої до ближньої. */
     function boxFaces(part, model, view) {
       var c = part.c, s = part.s, faces = [];
       var sx = s[0] / 2, sy = s[1] / 2, sz = s[2] / 2;
-      var def = [  // [нормаль у системі плати, 4 кути]
+      var def = [  // [нормаль у системі плати, 4 кути]; перша грань — верхня (де деталі й світлодіоди)
         [[0, 0, 1], [[-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]]],
         [[0, 0, -1], [[-1, 1, -1], [1, 1, -1], [1, -1, -1], [-1, -1, -1]]],
         [[1, 0, 0], [[1, -1, -1], [1, 1, -1], [1, 1, 1], [1, -1, 1]]],
@@ -102,17 +106,17 @@
         [[0, 1, 0], [[1, 1, -1], [-1, 1, -1], [-1, 1, 1], [1, 1, 1]]],
         [[0, -1, 0], [[-1, -1, -1], [1, -1, -1], [1, -1, 1], [-1, -1, 1]]]
       ];
-      def.forEach(function (f) {
-        var n = mul(view, mul(model, f[0]));
-        if (n[1] > 0.0001) return;   // грань відвернута від камери (камера дивиться уздовж +y)
-        var wn = mul(model, f[0]);
+      def.forEach(function (f, idx) {
+        var wn = mul(model, f[0]), n = mul(view, wn);
+        var fc = mul(view, mul(model, [c[0] + f[0][0] * sx, c[1] + f[0][1] * sy, c[2] + f[0][2] * sz]));
+        if (dot(n, [fc[0], fc[1] - CAM_Y, fc[2]]) >= 0) return;   // грань відвернута від камери
         var pts = f[1].map(function (q) {
-          var pb = [c[0] + q[0] * sx, c[1] + q[1] * sy, c[2] + q[2] * sz];
-          return project(mul(model, pb), view);
+          return project(mul(model, [c[0] + q[0] * sx, c[1] + q[1] * sy, c[2] + q[2] * sz]), view);
         });
-        var depth = pts.reduce(function (a, p) { return a + p[2]; }, 0) / 4;
-        faces.push({ pts: pts, depth: depth, light: 0.55 + 0.6 * Math.max(0, dot(wn, LIGHT)), part: part });
+        var depth = pts.reduce(function (acc, p) { return acc + p[2]; }, 0) / 4;
+        faces.push({ pts: pts, depth: depth, light: 0.55 + 0.6 * Math.max(0, dot(wn, LIGHT)), part: part, top: idx === 0 });
       });
+      faces.sort(function (m, n) { return n.depth - m.depth; });
       return faces;
     }
 
@@ -152,13 +156,20 @@
       ctx.strokeStyle = "rgba(255,255,255,.18)"; ctx.setLineDash([3, 4]);
       ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.stroke(); ctx.setLineDash([]);
 
-      var faces = [];
-      PARTS.forEach(function (part) { faces = faces.concat(boxFaces(part, model, view)); });
-      faces.sort(function (m, n) { return n.depth - m.depth; });
-      faces.forEach(function (f) { drawPoly(f.pts, shade(f.part.color, f.light), COLORS.pcbEdge); });
+      // Порядок малювання: плата-основа й деталі на ній. Сортувати всі грані разом не можна: велика грань плати має
+      // центр ближче/далі за маленькі деталі, і ті «зникають» під нею. Дивимось зверху (верхня грань плати видима):
+      // спершу основа, потім деталі від дальньої до ближньої; знизу навпаки (деталі ховаються за основою).
+      var base = boxFaces(PARTS[0], model, view), topVisible = base.some(function (f) { return f.top; });
+      var comps = PARTS.slice(1).map(function (part) {
+        var ctr = mul(view, mul(model, part.c));
+        return { depth: ctr[1], faces: boxFaces(part, model, view) };
+      }).sort(function (m, n) { return n.depth - m.depth; });
+      var paint = function (faces) { faces.forEach(function (f) { drawPoly(f.pts, shade(f.part.color, f.light), COLORS.pcbEdge); }); };
+      if (topVisible) { paint(base); comps.forEach(function (c) { paint(c.faces); }); }
+      else { comps.forEach(function (c) { paint(c.faces); }); paint(base); }
 
       // Світлодіоди: світяться відповідно до стану (етапи руху).
-      LEDS.forEach(function (l, k) {
+      if (topVisible) LEDS.forEach(function (l, k) {   // знизу світлодіодів не видно
         var pp = project(mul(model, l), view), on = leds[k];
         if (on) {
           var g = ctx.createRadialGradient(pp[0], pp[1], 0, pp[0], pp[1], 16);
