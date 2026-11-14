@@ -17,3 +17,15 @@ CONFIG_ENV_IS_NOWHERE=y
 # preboot «pci enum; usb start;»: USB Pi 5 сидить за RP1, U-Boot його не бачить («No USB controllers
 # found»), а для завантаження з SD вони не потрібні. Без preboot старт на ≈1 с швидший.
 # CONFIG_USE_PREBOOT is not set
+
+# Автозапуск не повинен зупинятись від шуму на консолі (14.11.2026). З патчем uboot-pl011-axi.patch U-Boot читає
+# консоль на JST (UART10), а коли кабель не підключено, лінія RX «висить» і ловить наводки. У стандартній
+# конфігурації (CONFIG_BOOTDELAY=2, AUTOBOOT_KEYED вимкнено) БУДЬ-ЯКИЙ символ за ці 2 с зупиняє автозапуск,
+# і плата лишається на «U-Boot>»: ядро не стартує, застосунок і світлодіоди мовчать. З адаптером USB-UART
+# лінія в спокої (високий рівень), тому так не траплялось. Тепер зупинити автозапуск можна лише набравши
+# слово stop (у консолі JST, у перші 2 с); випадкові символи не збігаються й нічого не зупиняють.
+# Ctrl-C теж не зупиняє: AUTOBOOT_KEYED_CTRLC лишається вимкненим, а на час bootcmd U-Boot вимикає Ctrl-C.
+CONFIG_AUTOBOOT_KEYED=y
+CONFIG_AUTOBOOT_STOP_STR="stop"
+CONFIG_AUTOBOOT_PROMPT="Autoboot in %d s, to stop type: stop\n"
+# CONFIG_AUTOBOOT_KEYED_CTRLC is not set
