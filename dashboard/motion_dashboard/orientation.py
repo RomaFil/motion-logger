@@ -208,6 +208,43 @@ def entry(result, now=time.time, long_side="across"):
     return out
 
 
+def _rotation_to_z(u):
+    """Матриця повороту, що переводить одиничний вектор u у (0, 0, 1) (формула Родрігеса)."""
+    axis = _cross(u, [0.0, 0.0, 1.0])
+    sin_a = _norm(axis)
+    cos_a = max(-1.0, min(1.0, u[2]))
+    if sin_a < 1e-9:
+        return [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]
+    k = _scale(axis, 1.0 / sin_a)
+    t = 1.0 - cos_a
+    return [[t * k[0] * k[0] + cos_a, t * k[0] * k[1] - sin_a * k[2], t * k[0] * k[2] + sin_a * k[1]],
+            [t * k[0] * k[1] + sin_a * k[2], t * k[1] * k[1] + cos_a, t * k[1] * k[2] - sin_a * k[0]],
+            [t * k[0] * k[2] - sin_a * k[1], t * k[1] * k[2] + sin_a * k[0], t * k[2] * k[2] + cos_a]]
+
+
+MAX_LEVEL_DEG = 20.0
+
+
+def level(entry, v, now=time.time):
+    """Базова площина: плата зараз лежить так, як ти вважаєш «рівно» (вектор v датчика, g). Повертає копію запису, у якій це положення
+    дає нахил 0, і кут, на який довелось виправити. Осі в площині (x, y) не змінюються з точністю до цього повороту."""
+    n = _norm(v)
+    if not MIN_G <= n <= MAX_G:
+        raise OrientationError("Довжина вектора прискорення %.2f g: плата рухається чи датчик не той." % n)
+    u = _unit(apply(entry, v))
+    tilt = math.degrees(math.acos(max(-1.0, min(1.0, u[2]))))
+    if tilt > MAX_LEVEL_DEG:
+        raise OrientationError("Плата нахилена на %.0f°: це не схоже на базову площину (допуск %.0f°). Поклади її в домашнє положення." % (tilt, MAX_LEVEL_DEG))
+    r = _rotation_to_z(u)
+    m = entry["matrix"]
+    new_m = [[sum(r[i][k] * m[k][j] for k in range(3)) for j in range(3)] for i in range(3)]
+    out = dict(entry)
+    out["matrix"] = [[round(x, 5) for x in row] for row in new_m]
+    out["level_deg"] = round(tilt, 2)
+    out["updated_unix"] = int(now())
+    return out, tilt
+
+
 def apply(result, v):
     """Вектор v датчика (g) -> у осях плати з урахуванням зміщення й масштабу."""
     m, b, s = result["matrix"], result["accel_bias"], result["accel_scale"]

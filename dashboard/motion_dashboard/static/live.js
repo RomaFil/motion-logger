@@ -1,7 +1,10 @@
 "use strict";
 /* Живий режим: потік ≈ 30 Гц з MPU6050 (SSE) -> фільтр орієнтації -> 3D-модель, обертання навколо вертикалі, рух вгору/вниз.
    Акселерометр і гіроскоп з одного чипа, тому мають одну систему осей. Фільтр Махоні (гіроскоп + напрямок «вгору» з акселерометра)
-   дає плавний нахил без шуму одиничних відліків; обертання навколо вертикалі інтегрується як (ω − нуль) · «вгору».
+   дає плавний нахил без шуму одиничних відліків. Фільтр працює в ОСЯХ ПЛАТИ (калібрування: матриця, зміщення й масштаб акселерометра,
+   масштаб гіроскопа по осях), тож його кватерніон і є справжньою орієнтацією плати, яку модель малює повністю (не «нахил + окремий поворот»:
+   така пара розходиться з реальністю, коли плату нахиляють у різні боки по колу, і поворот міг сам «перескакувати» на десятки градусів).
+   Напрям (поворот навколо вертикалі) береться лише з гіроскопа і ні до чого не прив'язаний, його вирівнює «Вирівняти напрям».
    Вертикальна швидкість = інтеграл (a·«вгору» − 1 g) з витоком і обнуленням у спокої: надійно лише для коротких рухів (1–2 с), далі дрейфує. */
 (function () {
   var G = 9.80665, RAD = Math.PI / 180;
@@ -16,17 +19,21 @@
   function Fusion() { this.cal = null; this.reset(); }
   Fusion.prototype.reset = function () {
     this.q = [1, 0, 0, 0]; this.bias = [0, 0, 0]; this.rest = null; this.t = null; this.n = 0;
-    this.up = [0, 0, 1]; this.yaw = 0; this.v = 0; this.z = 0; this.still = false; this.stillFor = 0; this.trace = [];
+    this.up = [0, 0, 1]; this.v = 0; this.z = 0; this.still = false; this.stillFor = 0; this.trace = [];
     this.rate = [0, 0, 0]; this.tilt = 0; this.wmag = 0;
   };
   Fusion.prototype.push = function (s) {
     var dt = this.t == null ? 0.03 : Math.max(0.005, Math.min(0.2, s.t - this.t));
     this.t = s.t; this.n++;
-    var a = [s.ax, s.ay, s.az], w = [s.gx, s.gy, s.gz], cal = this.cal;
+    var a = [s.ax, s.ay, s.az], w = [s.gx, s.gy, s.gz], cal = this.cal, M = cal && cal.matrix;
     if (cal && cal.accel_bias) { var k = 1 / (cal.accel_scale || 1); a = [(a[0] - cal.accel_bias[0]) * k, (a[1] - cal.accel_bias[1]) * k, (a[2] - cal.accel_bias[2]) * k]; }
+    if (M) a = [dot(M[0], a), dot(M[1], a), dot(M[2], a)];       // у осі плати
     var an = Math.sqrt(dot(a, a)) || 1;
     if (this.rest == null) { this.rest = an; this.bias = (cal && cal.gyro_bias) ? cal.gyro_bias.slice() : w.slice(); }
     var wc = [w[0] - this.bias[0], w[1] - this.bias[1], w[2] - this.bias[2]];
+    if (M) wc = [dot(M[0], wc), dot(M[1], wc), dot(M[2], wc)];
+    var gs = cal && cal.gyro_scale;                              // масштаб гіроскопа по осях плати (майстер повороту)
+    if (gs) wc = [wc[0] * gs[0], wc[1] * gs[1], wc[2] * gs[2]];
     var wm = Math.sqrt(dot(wc, wc));
     var steady = wm < STILL_DPS && Math.abs(an / this.rest - 1) < STILL_G;
     this.stillFor = steady ? this.stillFor + dt : 0;
@@ -51,9 +58,7 @@
     q[0] /= qn; q[1] /= qn; q[2] /= qn; q[3] /= qn;
     this.up = [2 * (q[1] * q[3] - q[0] * q[2]), 2 * (q[0] * q[1] + q[2] * q[3]), q[0] * q[0] - q[1] * q[1] - q[2] * q[2] + q[3] * q[3]];
     this.tilt = Math.acos(Math.max(-1, Math.min(1, this.up[2]))) * 180 / Math.PI;   // для плоскої плати; загальний нахил дає модель
-    // Обертання навколо вертикалі (за правилом правої руки, проти годинникової стрілки зверху додатне), градуси
-    var yawRate = dot(wc, this.up);
-    this.yaw += yawRate * dt; this.wmag = wm; this.rate = wc;
+    this.wmag = wm; this.rate = wc;
     // Рух вгору/вниз
     var aUp = (dot(a, this.up) / this.rest - 1) * G;
     if (this.still) { this.v = 0; }
@@ -62,6 +67,24 @@
     this.z = Math.max(-0.6, Math.min(0.6, this.z));
     this.trace.push([s.t, this.v]);
     while (this.trace.length && this.trace[0][0] < s.t - TRACE_S) this.trace.shift();
+  };
+
+  /* Матриця повороту «плата -> світ» із кватерніона (рядки): третій рядок = «вгору» в осях плати. */
+  Fusion.prototype.matrix = function () {
+    var q = this.q, a = q[0], b = q[1], c = q[2], d = q[3];
+    return [[1 - 2 * (c * c + d * d), 2 * (b * c - a * d), 2 * (b * d + a * c)],
+            [2 * (b * c + a * d), 1 - 2 * (b * b + d * d), 2 * (c * d - a * b)],
+            [2 * (b * d - a * c), 2 * (c * d + a * b), 1 - 2 * (b * b + c * c)]];
+  };
+  /* Напрям: кут між віссю плати й «від тебе» навколо вертикалі; береться вісь x або y, яка краще лежить у горизонтальній площині. */
+  Fusion.prototype.heading = function () {
+    var R = this.matrix();
+    return Math.hypot(R[0][0], R[1][0]) >= Math.hypot(R[0][1], R[1][1]) ? Math.atan2(R[1][0], R[0][0]) : Math.atan2(-R[0][1], R[1][1]);
+  };
+  /* Вирівнює напрям: повертає орієнтацію навколо світової вертикалі так, щоб поточний напрям плати став «від тебе». */
+  Fusion.prototype.alignHeading = function () {
+    var h = -this.heading() / 2, c = Math.cos(h), sn = Math.sin(h), q = this.q;   // q' = qz(−ψ) ⊗ q
+    this.q = [c * q[0] - sn * q[3], c * q[1] - sn * q[2], c * q[2] + sn * q[1], c * q[3] + sn * q[0]];
   };
 
   // ---------------------------------------------------------------------------------------- керування потоком і показ
@@ -74,7 +97,7 @@
     },
     // Запис калібрування осей (майстер): matrix 3x3 з осей датчика в осі плати, accel_bias, accel_scale, gyro_bias. null = осі датчика як є.
     setCalibration: function (e) {
-      var same = (this.calEntry && e && this.calEntry.created_unix === e.created_unix) || (!this.calEntry && !e);
+      var same = (this.calEntry && e && this.calEntry.created_unix === e.created_unix && this.calEntry.updated_unix === e.updated_unix) || (!this.calEntry && !e);
       this.calEntry = e || null; this.matrix = e ? e.matrix : null;
       var turn = !!(e && e.long_side === "away");     // довгий бік плати від тебе до тебе: лише форма моделі, осі від неї не залежать
       this.boards.forEach(function (b) { if (b.setGeometry && b.turn !== turn) { b.turn = turn; b.setGeometry(turn); } });
@@ -82,7 +105,7 @@
     },
     /* Напрям моделі (обертання навколо вертикалі) береться з інтеграла гіроскопа і ні до чого не прив'язаний: він «пливе» і
        залежить від того, як плату крутили. Ця дія каже: «плата зараз стоїть у домашньому положенні, обернена до мене як треба». */
-    alignHeading: function () { this.fusion.yaw = 0; this.paint(); },
+    alignHeading: function () { this.fusion.alignHeading(); this.paint(); },
     active: function () { return this.es !== null && this.status === "streaming"; },
     start: function () {
       if (this.es || typeof EventSource === "undefined") return;
@@ -108,16 +131,11 @@
       if (this.es) { this.es.close(); this.es = null; }
       this.status = "off"; this.fusion.reset(); this.show();
     },
-    upModel: function () {
-      var u = this.fusion.up, m = this.matrix;
-      if (!m) return u;
-      return [dot(m[0], u), dot(m[1], u), dot(m[2], u)];
-    },
     paint: function () {
       var now = performance.now();
       var f = this.fusion;
-      var up = this.upModel();
-      this.boards.forEach(function (b) { if (b.visible()) b.setPose(up, f.yaw, false); });
+      var R = f.matrix();
+      this.boards.forEach(function (b) { if (b.visible()) b.setMatrix(R); });
       if (now - this.lastPaint < 120) return;     // текст і графік ≈ 8 разів на секунду
       this.lastPaint = now;
       if (now - this.tmark > 1000) { this.rate = this.count * 1000 / (now - this.tmark); this.count = 0; this.tmark = now; this.show(); }

@@ -230,10 +230,26 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None, wiz
                 if action == "orientation/reset":
                     store.clear_orientation()
                     return self._json(200, {"ok": True})
+                if action == "orientation/level":
+                    if live is None or (wizard is not None and wizard.running()):
+                        return self._json(409, {"ok": False, "error": "Потрібен живий потік без запущеного майстра."})
+                    entry = store.get_orientation()
+                    if entry is None:
+                        return self._json(409, {"ok": False, "error": "Спершу пройди калібрування осей (майстер на 5 положень)."})
+                    live.touch()
+                    samples = live.window(1.0)
+                    if len(samples) < 20:
+                        return self._json(409, {"ok": False, "error": "Живий потік ще не дав достатньо відліків: зачекай секунду."})
+                    stats = ori.window_stats(samples)
+                    if not ori.is_still(stats):
+                        return self._json(409, {"ok": False, "error": "Плата рухається: поклади її й не чіпай секунду."})
+                    new, tilt = ori.level(entry, ori.vec(stats))
+                    store.set_orientation(new)
+                    return self._json(200, {"ok": True, "level_deg": round(tilt, 2)})
                 if action == "wizard/start":
                     if wizard is None:
                         return self._json(409, {"ok": False, "error": "Майстер потребує живого потоку (дашборд запущено без --ssh або з --no-live)."})
-                    if not wizard.start(long_side=args.get("long_side") if isinstance(args, dict) else None):
+                    if not wizard.start(long_side=args.get("long_side"), mode=args.get("mode", "axes"), turns=args.get("turns", 2)):
                         return self._json(409, {"ok": False, "error": "Майстер уже працює."})
                     return self._json(200, {"ok": True, "status": wizard.status()})
                 if action == "wizard/cancel":

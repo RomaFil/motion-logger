@@ -293,7 +293,7 @@
   function postJSON(url, args) {
     var token = document.querySelector('meta[name="dash-token"]').content;
     return fetch(url, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "X-Dash-Token": token }, body: JSON.stringify(args || {}) })
-      .then(function (r) { return r.json().then(function (j) { j.status = r.status; return j; }); })
+      .then(function (r) { return r.json().then(function (j) { j.http = r.status; return j; }); })   // код HTTP окремо: поле status зайняте станом майстра
       .catch(function () { return { ok: false, error: "Дашборд не відповідає." }; });
   }
   function say(id, ok, text) { var e = $(id); e.textContent = text; e.className = "result " + (ok ? "ok" : "bad"); }
@@ -490,13 +490,15 @@
     var banner = $("wiz-banner"), cls = st.state === "failed" ? "failed" : st.state === "cancelled" ? "cancelled" : st.state === "done" ? "done" : st.state === "running" ? st.phase : "idle";
     banner.className = "wiz-banner " + cls;
     var title = st.state === "failed" ? "Калібрування зупинено: збій" : st.state === "cancelled" ? "Калібрування скасовано" : (PHASE_TITLE[st.phase] || "…");
+    if (st.mode === "spin" && st.state === "running") title = st.phase === "capture" ? "Крути плату по столу" : st.phase === "wait" ? "Постав плату" : title;
     if (st.state === "running") title = (st.phase === "wait" || st.phase === "capture" || st.phase === "error" ? "Положення " + (st.step + 1) + " з " + st.steps.length + ": " : "") + title;
     $("wiz-title").textContent = title;
     $("wiz-text").textContent = st.message || "";
     var bar = $("wiz-bar"); bar.hidden = !(st.state === "running" && st.phase === "capture");
-    $("wiz-bar-fill").style.width = Math.round(100 * st.progress / st.capture_s) + "%";
+    $("wiz-bar-fill").style.width = Math.round(100 * st.progress / (st.bar_max || st.capture_s)) + "%";
     var running = st.state === "running";
     $("wiz-start").disabled = running; $("wiz-cancel").disabled = !running; $("ori-reset").disabled = running;
+    $("spin-start").disabled = running; $("lvl-set").disabled = running;
     var ol = $("wiz-steps"); clear(ol);
     st.steps.forEach(function (s, i) {
       var mark = s.status === "done" ? "✓" : s.status === "failed" ? "✗" : s.status === "current" ? "▶" : String(i + 1);
@@ -504,7 +506,10 @@
         h("span", { "class": "note", text: s.attempts ? "повторів: " + s.attempts : "" })));
     });
     var rep = $("wiz-report"); clear(rep);
-    if (st.state === "done" && st.result) {
+    if (st.state === "done" && st.result && st.mode === "spin") {
+      var g = st.result.gyro_scale, ms = st.result.gyro_scale_measured_deg; rep.hidden = false;
+      rep.appendChild(fact("Масштаб гіроскопа по осях плати", "X " + num(g[0], 3) + " · Y " + num(g[1], 3) + " · Z " + num(g[2], 3), "виміряно " + ms.map(function (x) { return num(x, 0); }).join(" / ") + "° замість " + st.result.gyro_scale_turns * 360 + "°; поправка вже діє в моделі", "ok"));
+    } else if (st.state === "done" && st.result) {
       var r = st.result; rep.hidden = false;
       rep.appendChild(fact("Якість калібрування", r.quality, "залишок " + num(r.residual_g, 3) + " g · осі перпендикулярні з похибкою " + num(r.orthogonality_deg, 1) + "° · ближнє й далеке ребро відхиляються від протилежних на " + num(r.opposite_deg, 1) + "° · повернення додому відрізняється від початку на " + (r.home_offset_deg == null ? "—" : num(r.home_offset_deg, 1) + "°"), r.quality === "добра" ? "ok" : r.quality === "прийнятна" ? "warn" : "bad"));
       rep.appendChild(fact("Акселерометр", "масштаб " + num(r.accel_scale, 3), "зміщення " + r.accel_bias.map(function (x) { return num(x, 3); }).join("; ") + " g"));
@@ -534,6 +539,16 @@
     $("wiz-cancel").addEventListener("click", function () {
       $("wiz-cancel").disabled = true;
       postJSON("/api/calibration/wizard/cancel", {}).then(function (r) { if (r.status) renderWizard(r.status); });
+    });
+    $("spin-start").addEventListener("click", function () {
+      var t = document.querySelector("input[name=spin-turns]:checked");
+      postJSON("/api/calibration/wizard/start", { mode: "spin", turns: t ? +t.value : 2 }).then(function (r) { if (r.ok) renderWizard(r.status); else say("wiz-text", false, r.error); });
+    });
+    $("lvl-set").addEventListener("click", function () {
+      postJSON("/api/calibration/orientation/level", {}).then(function (r) {
+        $("wiz-text").textContent = r.ok ? "Рівень задано: плата лежала з нахилом " + num(r.level_deg, 1) + "°, тепер це 0." : r.error;
+        getJSON("/api/state").then(function (s) { snap = s; renderOriSaved(); syncLive(); });
+      });
     });
     ["align-live", "align-calib"].forEach(function (id) {
       $(id).addEventListener("click", function () { window.LiveView.alignHeading(); });

@@ -140,6 +140,49 @@ class SolveTests(unittest.TestCase):
         self.assertEqual(ori.entry(ori.solve(vecs), long_side="що завгодно")["long_side"], "across")
 
 
+class LevelTests(unittest.TestCase):
+    def setUp(self):
+        self.rng = random.Random(30)
+        self.m, vecs = simulate(self.rng, 0.0)
+        self.entry = ori.entry(ori.solve(vecs), now=lambda: 1790000000)
+
+    def test_level_makes_the_current_pose_flat(self):
+        # плата лежить на столі, але з нахилом 4° уперед і 2° вправо (стіл чи опора під роз'ємом)
+        up = ori._unit([-math.sin(math.radians(2)), math.sin(math.radians(4)) * -1, 1.0])
+        v = reading(self.m, up, 0.95, (0.14, -0.06, 0.0))
+        before = ori.apply(self.entry, v)
+        self.assertGreater(math.degrees(math.acos(before[2] / ori._norm(before))), 3.0)
+        new, tilt = ori.level(self.entry, v, now=lambda: 1790000100)
+        after = ori.apply(new, v)
+        self.assertAlmostEqual(after[0], 0.0, places=3)
+        self.assertAlmostEqual(after[1], 0.0, places=3)
+        self.assertGreater(after[2], 0.999)
+        self.assertAlmostEqual(tilt, 4.5, delta=0.5)
+        self.assertEqual(new["updated_unix"], 1790000100)
+        self.assertEqual(new["created_unix"], 1790000000)
+        self.assertEqual(self.entry["matrix"], ori.entry(ori.solve(simulate(random.Random(30), 0.0)[1]), now=lambda: 1)["matrix"])   # оригінал не змінено
+
+    def test_level_keeps_matrix_orthonormal_and_axes_roughly_in_place(self):
+        up = ori._unit([0.06, -0.07, 1.0])
+        v = reading(self.m, up, 0.95, (0.14, -0.06, 0.0))
+        new, _ = ori.level(self.entry, v)
+        mm = new["matrix"]
+        for i in range(3):
+            self.assertAlmostEqual(ori._norm(mm[i]), 1.0, places=3)
+            for j in range(i + 1, 3):
+                self.assertAlmostEqual(ori._dot(mm[i], mm[j]), 0.0, places=3)
+        front = ori.apply(new, reading(self.m, [0, 1, 0], 0.95, (0.14, -0.06, 0.0)))
+        self.assertGreater(front[1], 0.95)                       # ближнє ребро все ще «y вгору»
+
+    def test_too_tilted_or_wrong_length_is_rejected(self):
+        steep = reading(self.m, ori._unit([0.7, 0.0, 0.7]), 0.95, (0.14, -0.06, 0.0))
+        with self.assertRaises(ori.OrientationError) as cm:
+            ori.level(self.entry, steep)
+        self.assertIn("нахилена", str(cm.exception))
+        with self.assertRaises(ori.OrientationError):
+            ori.level(self.entry, [0.0, 0.0, 2.0])
+
+
 class PositionCheckTests(unittest.TestCase):
     def setUp(self):
         self.rng = random.Random(12)

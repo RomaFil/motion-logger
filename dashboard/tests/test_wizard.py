@@ -35,12 +35,14 @@ class Sim:
         return int(self.t * HZ)
 
     def _sample(self, k):
-        vec, shaky = self.script(k / HZ)
+        r = self.script(k / HZ)
+        vec, shaky = r[0], r[1]
+        extra = r[2] if len(r) > 2 else (0.0, 0.0, 0.0)
         rng = random.Random(k)
         amp = 0.15 if shaky else 0.002
         gyro = 25 if shaky else 0.05
         return {"n": k, "t": k / HZ, "ax": vec[0] + rng.gauss(0, amp), "ay": vec[1] + rng.gauss(0, amp), "az": vec[2] + rng.gauss(0, amp),
-                "gx": -3.6 + rng.gauss(0, gyro), "gy": 0.4 + rng.gauss(0, gyro), "gz": -1.1 + rng.gauss(0, gyro)}
+                "gx": -3.6 + extra[0] + rng.gauss(0, gyro), "gy": 0.4 + extra[1] + rng.gauss(0, gyro), "gz": -1.1 + extra[2] + rng.gauss(0, gyro)}
 
     def touch(self):
         self.touches += 1
@@ -73,11 +75,14 @@ class FakeLed:
 
 
 class FakeStore:
-    def __init__(self):
-        self.entry = None
+    def __init__(self, entry=None):
+        self.entry = entry
 
     def set_orientation(self, e):
         self.entry = e
+
+    def get_orientation(self):
+        return self.entry
 
 
 def timeline(order, dwell=8.0, move=4.0, extra=None):
@@ -154,6 +159,102 @@ class HappyPathTests(unittest.TestCase):
         self.assertEqual(len(st["steps"]), 5)
         self.assertIn("Готово", st["message"])
         self.assertEqual(st["result"]["matrix"], w.result["matrix"])
+
+
+def spin_timeline(k_true, turns=2, rate=150.0, still=5.0, tail=3.2, move=3.0):
+    """Спін-калібрування: три положення (front, right, top). Датчик показує істинну швидкість / k_true[вісь]; вісь обертання вертикальна."""
+    order = ["front", "right", "top"]
+    axis = {"front": 1, "right": 0, "top": 2}
+    spin_s = turns * 360.0 / rate
+    slot = still + spin_s + tail + move
+
+    def script(t):
+        k = min(int(t // slot), len(order) - 1)
+        within = t - k * slot
+        pid = order[k]
+        vec = POS[pid]
+        if within < still:
+            return vec, False, (0.0, 0.0, 0.0)
+        if within < still + spin_s:
+            up = ori._unit([c - b for c, b in zip(vec, (0.14, -0.06, 0.0))])        # вертикаль у системі датчика
+            r = rate / k_true[axis[pid]]
+            return vec, False, (up[0] * r, up[1] * r, up[2] * r)
+        if within < still + spin_s + tail:
+            return vec, False, (0.0, 0.0, 0.0)
+        return vec, True, (0.0, 0.0, 0.0)
+    return script
+
+
+def spin_entry():
+    return ori.entry(ori.solve(POS), now=lambda: 1790000000)
+
+
+def run_spin(script, turns=2, entry=None, led=None):
+    sim = Sim(script)
+    led = led if led is not None else FakeLed()
+    store = FakeStore(entry if entry is not None else spin_entry())
+    w = Wizard(sim, led, store, clock=sim.clock, sleep=sim.advance, now=lambda: 1790000500)
+    done = threading.Event()
+    orig = w._run
+
+    def run():
+        orig()
+        done.set()
+
+    w._run = run
+    w.start(mode="spin", turns=turns)
+    assert done.wait(60), "майстер завис"
+    return w, sim, led, store
+
+
+class SpinTests(unittest.TestCase):
+    def test_gyro_scales_per_axis_are_recovered(self):
+        k_true = (1.06, 0.95, 1.10)           # X, Y, Z: датчик «недораховує» чи «перераховує» оберти
+        w, sim, led, store = run_spin(spin_timeline(k_true))
+        self.assertEqual(w.state, "done", w.message)
+        got = store.entry["gyro_scale"]
+        for i in range(3):
+            self.assertAlmostEqual(got[i], k_true[i], delta=0.02)
+        self.assertEqual(store.entry["gyro_scale_turns"], 2)
+        self.assertEqual(store.entry["updated_unix"], 1790000500)
+        self.assertEqual(store.entry["created_unix"], 1790000000)          # осі лишилися тими самими
+        self.assertEqual(store.entry["matrix"], spin_entry()["matrix"])
+        self.assertEqual([s["status"] for s in w.steps], ["done"] * 3)
+        self.assertEqual(led.patterns[-1], "done")
+        self.assertEqual(led.patterns.count("capture"), 3)                 # три обертання, тримання кожного
+
+    def test_one_turn_mode(self):
+        w, sim, led, store = run_spin(spin_timeline((0.97, 1.02, 1.04), turns=1), turns=1)
+        self.assertEqual(w.state, "done", w.message)
+        self.assertAlmostEqual(store.entry["gyro_scale"][2], 1.04, delta=0.03)
+        self.assertEqual(w.status()["turns"], 1)
+        self.assertEqual(w.status()["mode"], "spin")
+
+    def test_requires_axes_calibration_first(self):
+        sim = Sim(lambda t: (POS["top"], False))
+        store = FakeStore(None)
+        w = Wizard(sim, FakeLed(), store, clock=sim.clock, sleep=sim.advance, now=lambda: 0)
+        done = threading.Event()
+        orig = w._run
+        w._run = lambda: (orig(), done.set())
+        w.start(mode="spin")
+        self.assertTrue(done.wait(20))
+        self.assertEqual(w.state, "failed")
+        self.assertIn("Спершу", w.error)
+
+    def test_implausible_turn_count_is_rejected(self):
+        # крутили лише ~півтора оберти замість двох: поправка 1,33 прийнятна за межами, а тут 720/540... перевіряємо відсікання, коли <0,6 чи >1,6
+        w, sim, led, store = run_spin(spin_timeline((2.0, 2.0, 2.0)))       # датчик показує вдвічі менше: поправка 2,0 > 1,6
+        self.assertEqual(w.state, "failed")
+        self.assertIn("не схоже", w.error)
+        self.assertNotIn("gyro_scale", store.entry)
+
+    def test_wrong_position_never_starts_spin(self):
+        # плату лишили на столі верхом угору, а потрібне ближнє ребро
+        w, sim, led, store = run_spin(lambda t: (POS["top"], False, (0.0, 0.0, 0.0)))
+        self.assertEqual(w.state, "failed")
+        self.assertIn("Не дочекався", w.error)
+        self.assertEqual(led.patterns.count("capture"), 0)
 
 
 class GeometryAndHomeTests(unittest.TestCase):
@@ -290,11 +391,15 @@ class ServerEndpointTests(unittest.TestCase):
                 self.cancelled = 0
                 self.busy = False
 
-            def start(self, long_side=None):
+            def running(self):
+                return self.busy
+
+            def start(self, long_side=None, mode="axes", turns=2):
                 if self.busy:
                     return False
                 self.busy = True
                 self.long_side = long_side
+                self.mode, self.turns = mode, turns
                 self.started += 1
                 return True
 
@@ -333,12 +438,18 @@ class ServerEndpointTests(unittest.TestCase):
         s, r = self.req("POST", "/api/calibration/wizard/start", {"long_side": "away"})
         self.assertEqual((s, r["ok"], r["status"]["state"]), (200, True, "running"))
         self.assertEqual(self.wiz.long_side, "away")                # вибір геометрії доходить до майстра
+        self.assertEqual((self.wiz.mode, self.wiz.turns), ("axes", 2))
+        self.req("POST", "/api/calibration/wizard/cancel")
+        s, r = self.req("POST", "/api/calibration/wizard/start", {"mode": "spin", "turns": 1})
+        self.assertEqual((self.wiz.mode, self.wiz.turns), ("spin", 1))
+        self.req("POST", "/api/calibration/wizard/cancel")
+        s, r = self.req("POST", "/api/calibration/wizard/start")
         s, r = self.req("POST", "/api/calibration/wizard/start")
         self.assertEqual(s, 409)                                  # уже працює
         self.assertEqual(self.req("GET", "/api/calibration/wizard")[1]["state"], "running")
         s, r = self.req("POST", "/api/calibration/wizard/cancel")
         self.assertEqual(s, 200)
-        self.assertEqual(self.wiz.cancelled, 1)
+        self.assertEqual(self.wiz.cancelled, 3)           # два допоміжні скасування між запусками + одне фінальне
         self.assertEqual(self.req("GET", "/api/calibration/wizard")[1]["state"], "idle")
 
     def test_disabled_without_wizard(self):

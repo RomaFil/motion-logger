@@ -288,6 +288,10 @@ class Store:
             gyro, accel2, accel, boot = list(self._gyro), list(self._accel2), list(self._accel), self.boot_index
             return self.calibration.compute(gyro, accel2, accel, boot, window_s, level)
 
+    def get_orientation(self):
+        with self._lock:
+            return self.calibration.orientation
+
     def set_orientation(self, entry):
         with self._lock:
             self.calibration.set_orientation(entry)

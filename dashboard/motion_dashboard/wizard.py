@@ -18,6 +18,14 @@ SETTLE_S = 1.0             # стільки секунд плата має ст�
 CAPTURE_S = 3.0
 POSITION_TIMEOUT_S = 90.0
 MAX_ATTEMPTS = 3
+SPIN_START_DPS = 15.0      # обертання навколо вертикалі вважається початим, коли швидкість більша за це
+SPIN_STILL_DPS = 4.0       # і закінченим, коли швидкість менша за це (SPIN_END_S секунд поспіль)
+SPIN_END_S = 1.2           # пауза довша за це вважається зупинкою
+SPIN_MIN_FRACTION = 0.3    # раніше обертання не завершується; решту відсікає перевірка діапазону поправки
+SPIN_START_TIMEOUT_S = 30.0
+SPIN_TIMEOUT_S = 75.0
+SPIN_TILT_DEG = 25.0       # плату не нахиляти й не відривати від столу
+SPIN_POSITION_COS = 0.96   # ≈ 16°: положення перевіряється за вже відкаліброваними осями
 MAX_DRIFT_DEG = 8.0        # під час запису напрям «вгору» не має відхилятись від початкового більше ніж на це
 STREAM_TIMEOUT_S = 12.0
 TICK_S = 0.05
@@ -25,6 +33,22 @@ TICK_S = 0.05
 
 class Abort(Exception):
     pass
+
+
+# Калібрування повороту: масштаб гіроскопа по осях плати. Плату ставлять так, щоб потрібна вісь була вертикальною (на столі), і крутять по
+# столу на N повних обертів, зупиняючись у тому ж положенні. Виміряний кут (інтеграл швидкості навколо вертикалі) порівнюється з N·360°.
+SPIN_STEPS = [
+    {"id": "front", "axis": 1, "up_b": (0, 1, 0), "short": "на ближньому ребрі",
+     "title": "Постав плату на БЛИЖНЄ до тебе ребро й притримай її рукою; крути її по столу на %(n)s, не відриваючи й не нахиляючи, і зупини в тому ж положенні"},
+    {"id": "right", "axis": 0, "up_b": (-1, 0, 0), "short": "на правому ребрі",
+     "title": "Постав плату на ПРАВЕ ребро й притримай; крути її по столу на %(n)s, не відриваючи й не нахиляючи, і зупини в тому ж положенні"},
+    {"id": "top", "axis": 2, "up_b": (0, 0, 1), "short": "верхом угору",
+     "title": "Поклади плату на стіл верхом угору (домашнє положення); крути її по столу на %(n)s і зупини в тому ж положенні"},
+]
+
+
+def _turns_word(n):
+    return "1 повний оберт" if n == 1 else "%d повні оберти" % n
 
 
 def _angle(a, b):
@@ -46,7 +70,14 @@ class Wizard:
         self.state = "idle"       # idle, running, done, failed, cancelled
         self.phase = "idle"       # wait, capture, ok, error, solve
         self.step = 0
-        self.steps = [{"id": p["id"], "title": p["title"], "short": p["short"], "status": "pending", "attempts": 0} for p in ori.POSITIONS]
+        self.mode = getattr(self, "mode", "axes")
+        self.turns = getattr(self, "turns", 2)
+        if self.mode == "spin":
+            src = [dict(p, title=p["title"] % {"n": _turns_word(self.turns)}) for p in SPIN_STEPS]
+        else:
+            src = ori.POSITIONS
+        self.steps = [{"id": p["id"], "title": p["title"], "short": p["short"], "status": "pending", "attempts": 0} for p in src]
+        self.bar_max = CAPTURE_S
         self.message = ""
         self.progress = 0.0       # секунди запису поточного положення
         self.result = None
@@ -60,12 +91,15 @@ class Wizard:
         t = self._thread
         return t is not None and t.is_alive()
 
-    def start(self, long_side="across"):
-        """long_side: як лежить довгий бік плати в домашньому положенні: across (ліворуч-праворуч) чи away (від тебе-до тебе)."""
+    def start(self, long_side="across", mode="axes", turns=2):
+        """long_side: як лежить довгий бік плати в домашньому положенні: across (ліворуч-праворуч) чи away (від тебе-до тебе).
+        mode: axes (осі, 5 положень) чи spin (масштаб гіроскопа по осях: оберти по столу); turns: 1 чи 2 оберти для spin."""
         with self._lock:
             if self.running():
                 return False
             self._cancel.clear()
+            self.mode = "spin" if mode == "spin" else "axes"
+            self.turns = 1 if turns == 1 else 2
             self._reset_state()
             self.long_side = "away" if long_side == "away" else "across"
             self.state = "running"
@@ -84,7 +118,8 @@ class Wizard:
     def status(self):
         return {"state": self.state, "phase": self.phase, "step": self.step, "steps": [dict(s) for s in self.steps],
                 "message": self.message, "progress": round(self.progress, 1), "capture_s": CAPTURE_S, "result": self.result,
-                "error": self.error, "led": self.led_ok, "started": self.started, "long_side": self.long_side}
+                "error": self.error, "led": self.led_ok, "started": self.started, "long_side": self.long_side,
+                "mode": self.mode, "turns": self.turns, "bar_max": self.bar_max}
 
     # --- хід ---
     def _led(self, pattern):
@@ -112,6 +147,9 @@ class Wizard:
                 self.led_ok = False
             if not self.led_ok:
                 self.message = "Світлодіоди плати недоступні: хід видно лише тут."
+            if self.mode == "spin":
+                self._run_spin()
+                return
             captured = [None] * len(ori.POSITIONS)
             gyros = []
             for i in range(len(ori.POSITIONS)):
@@ -244,4 +282,125 @@ class Wizard:
         self.message = (text or "Плата рухалась під час запису.") + " Повторюю положення «%s»: не рухай плату." % ori.POSITIONS[i]["short"]
         self._led("error")
         self._pause(1.5)
+        return None
+
+    # --- калібрування повороту (масштаб гіроскопа по осях плати) ---
+    def _run_spin(self):
+        entry = self.store.get_orientation() if hasattr(self.store, "get_orientation") else None
+        if not entry:
+            raise Abort("Спершу пройди калібрування осей (майстер на 5 положень): положення перевіряються за ними.")
+        target = 360.0 * self.turns
+        scales, measured_all = [None, None, None], [None, None, None]
+        for i, pos in enumerate(SPIN_STEPS):
+            self.step = i
+            self.steps[i]["status"] = "current"
+            while True:
+                v, g0 = self._wait_spin(i, entry, pos)
+                measured = self._spin(i, v, g0, target, pos, entry)
+                if measured is None:
+                    self.steps[i]["attempts"] += 1
+                    if self.steps[i]["attempts"] >= MAX_ATTEMPTS:
+                        raise Abort("Три невдалі спроби в положенні «%s». Крути плату рівно по столу, не відриваючи й не нахиляючи." % pos["short"])
+                    continue
+                k = target / measured
+                if not 0.6 <= k <= 1.6:
+                    raise Abort("Виміряно %.0f° замість %.0f°: це не схоже на %s. Повтори, зупиняючись точно там, звідки почав." % (measured, target, _turns_word(self.turns)))
+                scales[pos["axis"]], measured_all[pos["axis"]] = k, measured
+                self.steps[i]["status"] = "done"
+                self.phase = "ok"
+                self._led("ok")
+                self.bar_max = CAPTURE_S
+                self.message = "Положення «%s»: виміряно %.0f° замість %.0f° (поправка %.3f)." % (pos["short"], measured, target, k)
+                self._pause(1.2)
+                break
+        self.phase = "solve"
+        new = dict(entry)
+        new["gyro_scale"] = [round(k, 4) for k in scales]
+        new["gyro_scale_measured_deg"] = [round(m, 1) for m in measured_all]
+        new["gyro_scale_turns"] = self.turns
+        new["updated_unix"] = int(self._now())
+        self.store.set_orientation(new)
+        self.result = new
+        self.state, self.phase = "done", "done"
+        self.message = "Готово: масштаб гіроскопа X / Y / Z = %s. Не рухай плату, поки горять усі три світлодіоди." % " / ".join("%.3f" % k for k in scales)
+        self._led("done")
+        self._pause(3.2)
+
+    def _wait_spin(self, i, entry, pos):
+        """Чекає, поки плата стоїть у положенні pos (за вже відкаліброваними осями). Повертає вектор акселерометра й середній гіроскоп."""
+        self.phase = "wait"
+        self._led("wait")
+        title = self.steps[i]["title"] + "."
+        self.message = title
+        t_enter = self._clock()
+        stable_since = None
+        while True:
+            self._tick()
+            self._stream_alive(t_enter)
+            if self._clock() - t_enter > POSITION_TIMEOUT_S:
+                raise Abort("Не дочекався положення «%s» за %d с. Калібрування зупинено." % (pos["short"], POSITION_TIMEOUT_S))
+            samples = self.live.window(1.0)
+            if len(samples) < 20:
+                stable_since = None
+                continue
+            stats = ori.window_stats(samples)
+            if not ori.is_still(stats):
+                stable_since = None
+                self.message = title + " Заспокой плату: вона ще рухається."
+                continue
+            v = ori.vec(stats)
+            up_b = ori.apply(entry, v)
+            n = ori._norm(up_b)
+            if n < 0.7 or ori._dot([c / n for c in up_b], pos["up_b"]) < SPIN_POSITION_COS:
+                stable_since = None
+                self.message = "Плата стоїть, але не в положенні «%s». %s" % (pos["short"], title)
+                continue
+            self.message = title + " Тримай нерухомо…"
+            if stable_since is None:
+                stable_since = self._clock()
+            if self._clock() - stable_since >= SETTLE_S:
+                m = stats["mean"]
+                return v, [m["gx"], m["gy"], m["gz"]]
+
+    def _spin(self, i, v0, g0, target, pos, entry):
+        """Інтегрує швидкість обертання навколо вертикалі, поки плату крутять. Повертає виміряний кут (°) або None (повтор)."""
+        bias = entry.get("accel_bias") or [0.0, 0.0, 0.0]
+        up = ori._unit(ori._sub(v0, bias))    # вертикаль у системі датчика: плата стоїть нерухомо, тож напрям акселерометра (без зміщення) = вгору
+        self.phase = "capture"
+        self._led("capture")
+        self.bar_max = target
+        self.progress = 0.0
+        self.message = "Крути плату по столу на %s і зупини там, звідки почав." % _turns_word(self.turns)
+        n_last = self.live.info()["last_n"]
+        t_start = self._clock()
+        angle, started, last_move, prev_t = 0.0, False, None, None
+        while True:
+            self._tick()
+            self._stream_alive(t_start)
+            if self._clock() - t_start > SPIN_TIMEOUT_S or (not started and self._clock() - t_start > SPIN_START_TIMEOUT_S):
+                raise Abort("Не дочекався обертання плати в положенні «%s». Калібрування зупинено." % pos["short"])
+            for s in self.live.since(n_last):
+                n_last = s["n"]
+                a = [s["ax"], s["ay"], s["az"]]
+                w = [s["gx"] - g0[0], s["gy"] - g0[1], s["gz"] - g0[2]]
+                rate = ori._dot(w, up)
+                if abs(rate) > SPIN_START_DPS:
+                    started = True
+                if started and prev_t is not None:
+                    angle += rate * max(0.005, min(0.2, s["t"] - prev_t))
+                if abs(rate) > SPIN_STILL_DPS:
+                    last_move = self._clock()
+                prev_t = s["t"]
+                if started and _angle(ori._sub(a, bias), up) > SPIN_TILT_DEG:
+                    return self._spin_shaky(pos, "Плату нахилили чи відірвали від столу.")
+            self.progress = min(target, abs(angle))
+            if started and abs(angle) >= SPIN_MIN_FRACTION * target and last_move is not None and self._clock() - last_move > SPIN_END_S:
+                return abs(angle)
+
+    def _spin_shaky(self, pos, text):
+        self.phase = "error"
+        self.message = text + " Повторюю положення «%s»." % pos["short"]
+        self._led("error")
+        self._pause(1.5)
+        self.bar_max = CAPTURE_S
         return None

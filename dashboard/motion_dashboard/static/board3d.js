@@ -57,7 +57,7 @@
 
   function createBoard(canvas) {
     var ctx = canvas.getContext("2d");
-    var pose = { up: [0, 0, 1], yaw: 0 }, target = { up: [0, 0, 1], yaw: 0 };
+    var pose = { up: [0, 0, 1], yaw: 0, mat: null }, target = { up: [0, 0, 1], yaw: 0 };
     var leds = [false, false, false], w = 0, h = 0, dpr = 1, raf = 0, dirty = true;
     var viewYaw = 0, viewPitch = 1.0, dragging = null, still = false;   // камера прямо перед моделлю: «вправо» на екрані = твоє «вправо»
     var geo = buildGeometry(0);
@@ -144,7 +144,7 @@
     function draw() {
       ctx.clearRect(0, 0, w, h);
       var view = matmul(rotX(viewPitch), rotZ(viewYaw));   // камера дивиться вздовж +y після цього повороту
-      var model = matmul(rotZ(pose.yaw * Math.PI / 180), tiltMatrix(pose.up));
+      var model = pose.mat || matmul(rotZ(pose.yaw * Math.PI / 180), tiltMatrix(pose.up));
 
       // Кільце-компас на «землі»: показує поворот навколо вертикалі.
       var i, a, p, q;
@@ -232,12 +232,15 @@
     return {
       /* up: вектор «вгору» у системі плати (напрям, який міряє акселерометр у спокої); yawDeg: поворот навколо вертикалі. */
       setPose: function (up, yawDeg, jump) {
+        pose.mat = null;
         if (up && Math.hypot(up[0], up[1], up[2]) > 0.2) target.up = norm(up);
         if (typeof yawDeg === "number") target.yaw = yawDeg;
         still = !!jump;
         if (jump) { pose.up = target.up.slice(); pose.yaw = target.yaw; }
         dirty = true; schedule();
       },
+      /* Повна орієнтація: матриця 3x3 «плата -> світ» (з фільтра живого потоку), без згладжування: фільтр сам плавний. */
+      setMatrix: function (R) { pose.mat = R; dirty = true; schedule(); },
       /* turn: 0 = довгий бік плати ліворуч-праворуч, 90 = від тебе до тебе (див. buildGeometry). */
       setGeometry: function (turn) { geo = buildGeometry(turn ? 90 : 0); dirty = true; schedule(); },
       setLeds: function (arr) { leds = arr.map(Boolean); dirty = true; schedule(); },

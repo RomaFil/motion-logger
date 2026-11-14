@@ -162,7 +162,8 @@ class ScriptRuntimeTests(unittest.TestCase):
 
     def test_ok_and_done_patterns(self):
         gpio, _ = self.run_engine([b"ok\r\n"], wait=0.8)
-        self.assertEqual(set(gpio), {"1 1 1"})
+        lit = gpio[gpio.index("1 1 1"):]                   # перший крок до приходу команди ще «off»: це залежить від таймінгу
+        self.assertEqual(set(lit), {"1 1 1"})
         os.remove(os.path.join(self.tmp, "gpio.log"))
         os.remove(os.path.join(self.tmp, "logger.log"))
         gpio, _ = self.run_engine([b"done\r\n"], wait=3.2)
