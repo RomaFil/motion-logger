@@ -76,8 +76,13 @@
     setCalibration: function (e) {
       var same = (this.calEntry && e && this.calEntry.created_unix === e.created_unix) || (!this.calEntry && !e);
       this.calEntry = e || null; this.matrix = e ? e.matrix : null;
-      if (!same) { this.fusion.cal = this.calEntry; this.fusion.reset(); }
+      var turn = !!(e && e.long_side === "away");     // довгий бік плати від тебе до тебе: лише форма моделі, осі від неї не залежать
+      this.boards.forEach(function (b) { if (b.setGeometry && b.turn !== turn) { b.turn = turn; b.setGeometry(turn); } });
+      if (!same) { this.fusion.cal = this.calEntry; this.fusion.reset(); }   // новий запис: напрям (yaw) знову 0 = «від тебе»
     },
+    /* Напрям моделі (обертання навколо вертикалі) береться з інтеграла гіроскопа і ні до чого не прив'язаний: він «пливе» і
+       залежить від того, як плату крутили. Ця дія каже: «плата зараз стоїть у домашньому положенні, обернена до мене як треба». */
+    alignHeading: function () { this.fusion.yaw = 0; this.paint(); },
     active: function () { return this.es !== null && this.status === "streaming"; },
     start: function () {
       if (this.es || typeof EventSource === "undefined") return;

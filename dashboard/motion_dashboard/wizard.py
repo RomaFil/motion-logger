@@ -1,4 +1,5 @@
-"""Автоматичний майстер калібрування осей: веде плату через шість положень без жодного натискання кнопок.
+"""Автоматичний майстер калібрування осей: веде плату через п'ять положень (верхом угору, ближнє ребро, далеке, праве, знову верхом
+угору) без жодного натискання кнопок. Положення задано відносно користувача, без роз'ємів; останнє (домашнє) вирівнює напрям моделі.
 
 Руки зайняті платою, тож майстер сам бачить за живим потоком (≈ 33 Гц), коли плата заспокоїлась у ПОТРІБНОМУ положенні (кут до
 попередніх положень перевіряється), через 1 с стабільності записує 3 с, потім просить наступне положення. Хід показують світлодіоди
@@ -52,18 +53,21 @@ class Wizard:
         self.error = ""
         self.led_ok = False
         self.started = 0.0
+        self.long_side = getattr(self, "long_side", "across")
 
     # --- керування ---
     def running(self):
         t = self._thread
         return t is not None and t.is_alive()
 
-    def start(self):
+    def start(self, long_side="across"):
+        """long_side: як лежить довгий бік плати в домашньому положенні: across (ліворуч-праворуч) чи away (від тебе-до тебе)."""
         with self._lock:
             if self.running():
                 return False
             self._cancel.clear()
             self._reset_state()
+            self.long_side = "away" if long_side == "away" else "across"
             self.state = "running"
             self.started = self._now()
             self._thread = threading.Thread(target=self._run, daemon=True, name="orientation-wizard")
@@ -80,7 +84,7 @@ class Wizard:
     def status(self):
         return {"state": self.state, "phase": self.phase, "step": self.step, "steps": [dict(s) for s in self.steps],
                 "message": self.message, "progress": round(self.progress, 1), "capture_s": CAPTURE_S, "result": self.result,
-                "error": self.error, "led": self.led_ok, "started": self.started}
+                "error": self.error, "led": self.led_ok, "started": self.started, "long_side": self.long_side}
 
     # --- хід ---
     def _led(self, pattern):
@@ -134,11 +138,11 @@ class Wizard:
             self.message = "Рахую осі…"
             vectors = {p["id"]: captured[k] for k, p in enumerate(ori.POSITIONS)}
             result = ori.solve(vectors, gyros)
-            entry = ori.entry(result, now=self._now)
+            entry = ori.entry(result, now=self._now, long_side=self.long_side)
             self.store.set_orientation(entry)
             self.result = entry
             self.state, self.phase = "done", "done"
-            self.message = "Готово: осі збережено (якість: %s)." % result["quality"]
+            self.message = "Готово: осі збережено (якість: %s), напрям моделі вирівняно за домашнім положенням. Не рухай плату, поки горять усі три світлодіоди." % result["quality"]
             self._led("done")
             self._pause(3.2)
         except Abort as e:

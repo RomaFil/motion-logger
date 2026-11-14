@@ -121,12 +121,13 @@ ORDER = [p["id"] for p in ori.POSITIONS]
 
 
 class HappyPathTests(unittest.TestCase):
-    def test_six_positions_solved_and_saved(self):
+    def test_five_positions_solved_and_saved(self):
         w, sim, led, store = run_wizard(timeline(ORDER))
         self.assertEqual(w.state, "done", w.message)
-        self.assertEqual([s["status"] for s in w.steps], ["done"] * 6)
+        self.assertEqual([s["status"] for s in w.steps], ["done"] * 5)
         e = store.entry
-        self.assertEqual(e["mode"], "six")
+        self.assertEqual(e["mode"], "five")
+        self.assertEqual(e["long_side"], "across")
         for i in range(3):
             for j in range(3):
                 self.assertAlmostEqual(e["matrix"][i][j], M_TRUE[i][j], delta=0.02)
@@ -141,8 +142,8 @@ class HappyPathTests(unittest.TestCase):
         self.assertEqual(led.stopped, 1)                           # плата повертає запис і автоматичну індикацію
         p = led.patterns
         self.assertEqual(p[:3], ["wait", "capture", "ok"])
-        self.assertEqual(p.count("capture"), 6)
-        self.assertEqual(p.count("ok"), 6)
+        self.assertEqual(p.count("capture"), 5)
+        self.assertEqual(p.count("ok"), 5)
         self.assertEqual(p[-1], "done")
         self.assertNotIn("error", p)
 
@@ -150,18 +151,51 @@ class HappyPathTests(unittest.TestCase):
         w, *_ = run_wizard(timeline(ORDER))
         st = w.status()
         self.assertEqual(st["state"], "done")
-        self.assertEqual(len(st["steps"]), 6)
+        self.assertEqual(len(st["steps"]), 5)
         self.assertIn("Готово", st["message"])
         self.assertEqual(st["result"]["matrix"], w.result["matrix"])
 
 
+class GeometryAndHomeTests(unittest.TestCase):
+    def test_long_side_choice_is_saved_with_the_axes(self):
+        sim = Sim(timeline(ORDER))
+        store = FakeStore()
+        w = Wizard(sim, FakeLed(), store, clock=sim.clock, sleep=sim.advance, now=lambda: 1790000000)
+        done = threading.Event()
+        orig = w._run
+        w._run = lambda: (orig(), done.set())
+        w.start(long_side="away")
+        self.assertTrue(done.wait(30))
+        self.assertEqual(store.entry["long_side"], "away")
+        self.assertEqual(w.status()["long_side"], "away")
+
+    def test_unknown_long_side_falls_back_to_across(self):
+        sim = Sim(timeline(ORDER))
+        store = FakeStore()
+        w = Wizard(sim, FakeLed(), store, clock=sim.clock, sleep=sim.advance, now=lambda: 1790000000)
+        done = threading.Event()
+        orig = w._run
+        w._run = lambda: (orig(), done.set())
+        w.start(long_side="щось")
+        self.assertTrue(done.wait(30))
+        self.assertEqual(store.entry["long_side"], "across")
+
+    def test_home_not_back_where_it_started_is_not_accepted(self):
+        # останній крок: плату лишили на правому ребрі замість повернення в домашнє положення верхом угору
+        order = ["top", "front", "back", "right", "right"]
+        w, sim, led, store = run_wizard(timeline(order))
+        self.assertEqual(w.state, "failed")
+        self.assertIsNone(store.entry)
+        self.assertEqual([s["status"] for s in w.steps], ["done", "done", "done", "done", "failed"])
+
+
 class FailureTests(unittest.TestCase):
     def test_shake_during_capture_repeats_position_with_error_led(self):
-        # положення 2 («front»): посеред запису хтось штовхає плату один раз (слот 20 с на положення: dwell 16 + перекладання 4)
+        # положення 2 («front», ближнє ребро): посеред запису хтось штовхає плату один раз (слот 20 с на положення: dwell 16 + перекладання 4)
         w, sim, led, store = run_wizard(timeline(ORDER, dwell=16.0, move=4.0, extra=lambda t: (POS["front"], True) if 20.0 + 2.2 <= t < 20.0 + 2.8 else None))
         self.assertEqual(w.state, "done", w.message)
         self.assertIn("error", led.patterns)
-        self.assertEqual(led.patterns.count("capture"), 7)         # шість положень + одна повторна спроба
+        self.assertEqual(led.patterns.count("capture"), 6)         # п'ять положень + одна повторна спроба
         self.assertEqual(w.steps[1]["attempts"], 1)
 
     def test_wrong_position_is_explained_and_times_out(self):
@@ -256,10 +290,11 @@ class ServerEndpointTests(unittest.TestCase):
                 self.cancelled = 0
                 self.busy = False
 
-            def start(self):
+            def start(self, long_side=None):
                 if self.busy:
                     return False
                 self.busy = True
+                self.long_side = long_side
                 self.started += 1
                 return True
 
@@ -295,8 +330,9 @@ class ServerEndpointTests(unittest.TestCase):
     def test_start_status_cancel_and_guards(self):
         self.assertTrue(self.req("GET", "/api/state")[1]["wizard"]["enabled"])
         self.assertEqual(self.req("POST", "/api/calibration/wizard/start", token="bad")[0], 403)
-        s, r = self.req("POST", "/api/calibration/wizard/start")
+        s, r = self.req("POST", "/api/calibration/wizard/start", {"long_side": "away"})
         self.assertEqual((s, r["ok"], r["status"]["state"]), (200, True, "running"))
+        self.assertEqual(self.wiz.long_side, "away")                # вибір геометрії доходить до майстра
         s, r = self.req("POST", "/api/calibration/wizard/start")
         self.assertEqual(s, 409)                                  # уже працює
         self.assertEqual(self.req("GET", "/api/calibration/wizard")[1]["state"], "running")

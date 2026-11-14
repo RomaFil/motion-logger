@@ -233,7 +233,7 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None, wiz
                 if action == "wizard/start":
                     if wizard is None:
                         return self._json(409, {"ok": False, "error": "Майстер потребує живого потоку (дашборд запущено без --ssh або з --no-live)."})
-                    if not wizard.start():
+                    if not wizard.start(long_side=args.get("long_side") if isinstance(args, dict) else None):
                         return self._json(409, {"ok": False, "error": "Майстер уже працює."})
                     return self._json(200, {"ok": True, "status": wizard.status()})
                 if action == "wizard/cancel":

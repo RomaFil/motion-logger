@@ -219,3 +219,6 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
 .ld.blink { animation: ldblink 1s steps(2, start) infinite; }
 @keyframes ldblink { 50% { opacity: .25; } }
 @media (prefers-reduced-motion: reduce) { .ld.blink { animation: none; } }
+.long-side { border: 1px solid var(--line); border-radius: 8px; padding: .5rem .8rem; margin: .6rem 0; display: grid; gap: .3rem; }
+.long-side legend { padding: 0 .3rem; font-weight: 600; font-size: .9rem; }
+.long-side label { display: flex; gap: .5rem; align-items: baseline; cursor: pointer; }

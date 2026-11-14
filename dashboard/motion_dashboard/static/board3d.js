@@ -5,10 +5,10 @@
   var COLORS = {
     stage: "#0f1724", pcb: "#1d7a6c", pcbEdge: "#0e4a41", chip: "#232d3d", metal: "#9aa7b8",
     led: ["#5ab0ff", "#ffb02e", "#3ddc97"], ledOff: "#3a4658", ring: "#33415a", ringText: "#8b9bb3",
-    ax: ["#ff6b5e", "#5fd38d", "#6aa8ff"], shadow: "rgba(0,0,0,.35)"
+    ax: ["#ff6b5e", "#5fd38d", "#6aa8ff"], shadow: "rgba(0,0,0,.35)", front: "#ffd23f"
   };
   // Деталі в системі координат плати: x вправо, y від глядача, z від плати вгору (мм).
-  var PARTS = [
+  var BASE_PARTS = [
     { c: [0, 0, 0], s: [86, 58, 1.6], color: COLORS.pcb },                       // плата
     { c: [-18, 6, 2.2], s: [14, 14, 2.8], color: COLORS.chip },                  // процесор
     { c: [22, 14, 1.6], s: [7, 7, 1.4], color: COLORS.chip },                    // датчик MPU6050
@@ -17,7 +17,17 @@
     { c: [38, -22, 2], s: [9, 5, 2.4], color: COLORS.chip },                     // GPS-роз'єм
     { c: [-4, -22, 1.6], s: [34, 2.6, 2.4], color: "#2c3649" }                   // гребінка
   ];
-  var LEDS = [[-8, -4, 1.4], [0, -4, 1.4], [8, -4, 1.4]];   // положення трьох світлодіодів на платі
+  var BASE_LEDS = [[-8, -4, 1.4], [0, -4, 1.4], [8, -4, 1.4]];   // положення трьох світлодіодів на платі
+  /* Геометрія моделі. turn = 90: довгий бік плати іде від тебе до тебе (а не ліворуч-праворуч): усі деталі повертаються на 90° навколо z.
+     Осі x, y, z не змінюються: вони завжди прив'язані до ТЕБЕ (x вправо, y від тебе), тож калібрування від форми плати не залежить.
+     Жовта смужка на ближньому до тебе ребрі (−y) показує, яким боком плата «дивиться на тебе». */
+  function buildGeometry(turn) {
+    var parts = BASE_PARTS.map(function (p) { return turn ? { c: [-p.c[1], p.c[0], p.c[2]], s: [p.s[1], p.s[0], p.s[2]], color: p.color } : p; });
+    var leds = BASE_LEDS.map(function (l) { return turn ? [-l[1], l[0], l[2]] : l; });
+    var pcb = parts[0], hy = pcb.s[1] / 2;
+    parts.push({ c: [0, -hy + 1.4, 1.2], s: [pcb.s[0] * 0.7, 2, 0.8], color: COLORS.front });
+    return { parts: parts, leds: leds };
+  }
   var LIGHT = norm([-0.4, -0.6, 1]);
 
   function norm(v) { var n = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / n, v[1] / n, v[2] / n]; }
@@ -49,7 +59,8 @@
     var ctx = canvas.getContext("2d");
     var pose = { up: [0, 0, 1], yaw: 0 }, target = { up: [0, 0, 1], yaw: 0 };
     var leds = [false, false, false], w = 0, h = 0, dpr = 1, raf = 0, dirty = true;
-    var viewYaw = Math.PI / 7, viewPitch = 1.0, dragging = null, still = false;
+    var viewYaw = 0, viewPitch = 1.0, dragging = null, still = false;   // камера прямо перед моделлю: «вправо» на екрані = твоє «вправо»
+    var geo = buildGeometry(0);
 
     function resize() {
       var r = canvas.getBoundingClientRect();
@@ -79,7 +90,7 @@
     });
     var endDrag = function () { dragging = null; };
     ["pointerup", "pointercancel", "lostpointercapture", "pointerleave"].forEach(function (n) { canvas.addEventListener(n, endDrag); });
-    function resetView() { viewYaw = Math.PI / 7; viewPitch = 1.0; dirty = true; schedule(); }
+    function resetView() { viewYaw = 0; viewPitch = 1.0; dirty = true; schedule(); }
 
     function project(p, view) {
       var v = mul(view, p), d = 520, k = d / (d + v[1] + 120);
@@ -145,7 +156,7 @@
       }
       ctx.stroke();
       ctx.fillStyle = COLORS.ringText; ctx.font = "11px system-ui, sans-serif"; ctx.textAlign = "center";
-      [["Пн", 90], ["Пд", 270], ["Сх", 0], ["Зх", 180]].forEach(function (m) {
+      [["від тебе", 90], ["до тебе", 270], ["вправо", 0], ["вліво", 180]].forEach(function (m) {
         a = m[1] * Math.PI / 180; p = project([Math.cos(a) * 90, Math.sin(a) * 90, -26], view);
         ctx.fillText(m[0], p[0], p[1] + 4);
       });
@@ -169,8 +180,8 @@
       // Порядок малювання: плата-основа й деталі на ній. Сортувати всі грані разом не можна: велика грань плати має
       // центр ближче/далі за маленькі деталі, і ті «зникають» під нею. Дивимось зверху (верхня грань плати видима):
       // спершу основа, потім деталі від дальньої до ближньої; знизу навпаки (деталі ховаються за основою).
-      var base = boxFaces(PARTS[0], model, view), topVisible = base.some(function (f) { return f.top; });
-      var comps = PARTS.slice(1).map(function (part) {
+      var base = boxFaces(geo.parts[0], model, view), topVisible = base.some(function (f) { return f.top; });
+      var comps = geo.parts.slice(1).map(function (part) {
         var ctr = mul(view, mul(model, part.c));
         return { depth: ctr[1], faces: boxFaces(part, model, view) };
       }).sort(function (m, n) { return n.depth - m.depth; });
@@ -179,7 +190,7 @@
       else { comps.forEach(function (c) { paint(c.faces); }); paint(base); }
 
       // Світлодіоди: світяться відповідно до стану (етапи руху).
-      if (topVisible) LEDS.forEach(function (l, k) {   // знизу світлодіодів не видно
+      if (topVisible) geo.leds.forEach(function (l, k) {   // знизу світлодіодів не видно
         var pp = project(mul(model, l), view), on = leds[k];
         if (on) {
           var g = ctx.createRadialGradient(pp[0], pp[1], 0, pp[0], pp[1], 16);
@@ -227,6 +238,8 @@
         if (jump) { pose.up = target.up.slice(); pose.yaw = target.yaw; }
         dirty = true; schedule();
       },
+      /* turn: 0 = довгий бік плати ліворуч-праворуч, 90 = від тебе до тебе (див. buildGeometry). */
+      setGeometry: function (turn) { geo = buildGeometry(turn ? 90 : 0); dirty = true; schedule(); },
       setLeds: function (arr) { leds = arr.map(Boolean); dirty = true; schedule(); },
       redraw: function () { resize(); dirty = true; schedule(); },
       visible: function () { return canvas.offsetParent !== null; },

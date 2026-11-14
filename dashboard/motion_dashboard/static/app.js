@@ -482,7 +482,7 @@
     });
   }
 
-  // ---------------------------------------------------------------------------------- майстер осей (6 положень, без кнопок під час руху)
+  // ---------------------------------------------------------------------------------- майстер осей (5 положень, без кнопок під час руху)
   var wizTimer = null, wizLast = null;
   var PHASE_TITLE = { idle: "Натисни «Почати калібрування».", wait: "Перекладай плату", capture: "Тримай нерухомо", ok: "Положення прийнято", error: "Збій: повторюю положення", solve: "Рахую осі…", done: "Калібрування завершено" };
   function renderWizard(st) {
@@ -506,7 +506,7 @@
     var rep = $("wiz-report"); clear(rep);
     if (st.state === "done" && st.result) {
       var r = st.result; rep.hidden = false;
-      rep.appendChild(fact("Якість калібрування", r.quality, "залишок у 6 положеннях " + num(r.residual_g, 3) + " g · осі перпендикулярні з похибкою " + num(r.orthogonality_deg, 1) + "° · розкид зміщення " + num(r.bias_spread_g, 3) + " g", r.quality === "добра" ? "ok" : r.quality === "прийнятна" ? "warn" : "bad"));
+      rep.appendChild(fact("Якість калібрування", r.quality, "залишок " + num(r.residual_g, 3) + " g · осі перпендикулярні з похибкою " + num(r.orthogonality_deg, 1) + "° · ближнє й далеке ребро відхиляються від протилежних на " + num(r.opposite_deg, 1) + "° · повернення додому відрізняється від початку на " + (r.home_offset_deg == null ? "—" : num(r.home_offset_deg, 1) + "°"), r.quality === "добра" ? "ok" : r.quality === "прийнятна" ? "warn" : "bad"));
       rep.appendChild(fact("Акселерометр", "масштаб " + num(r.accel_scale, 3), "зміщення " + r.accel_bias.map(function (x) { return num(x, 3); }).join("; ") + " g"));
       if (r.gyro_bias) rep.appendChild(fact("Нуль гіроскопа", r.gyro_bias.map(function (x) { return num(x, 2); }).join("; ") + " °/с"));
     } else rep.hidden = true;
@@ -528,11 +528,15 @@
   }
   function bindWizard() {
     $("wiz-start").addEventListener("click", function () {
-      postJSON("/api/calibration/wizard/start", {}).then(function (r) { if (r.ok) renderWizard(r.status); else say("wiz-text", false, r.error); });
+      var side = document.querySelector("input[name=wiz-long]:checked");
+      postJSON("/api/calibration/wizard/start", { long_side: side ? side.value : "across" }).then(function (r) { if (r.ok) renderWizard(r.status); else say("wiz-text", false, r.error); });
     });
     $("wiz-cancel").addEventListener("click", function () {
       $("wiz-cancel").disabled = true;
       postJSON("/api/calibration/wizard/cancel", {}).then(function (r) { if (r.status) renderWizard(r.status); });
+    });
+    ["align-live", "align-calib"].forEach(function (id) {
+      $(id).addEventListener("click", function () { window.LiveView.alignHeading(); });
     });
     $("ori-reset").addEventListener("click", function () {
       postJSON("/api/calibration/orientation/reset", {}).then(function (r) {

@@ -18,14 +18,22 @@ def rotation(rng):
         return [x, ori._cross(z, x), z]
 
 
-def simulate(rng, noise=0.0, bias=(0.14, -0.06, 0.0), scale=0.95, m_true=None):
-    """Показання «датчика» в шести положеннях: v_s = scale * M^T up_B + bias (+ шум)."""
+def reading(m, up, scale, bias, rng=None, noise=0.0):
+    """Показання датчика, коли «вгору» в осях плати дорівнює up: v_s = scale * M^T up + bias (+ шум)."""
+    return [sum(m[r][c] * up[r] for r in range(3)) * scale + bias[c] + (rng.gauss(0, noise) if rng else 0.0) for c in range(3)]
+
+
+def simulate(rng, noise=0.0, bias=(0.14, -0.06, 0.0), scale=0.95, m_true=None, lean_deg=0.0):
+    """Показання «датчика» в п'яти положеннях. lean_deg: випадковий нахил стоячої плати від вертикалі (рука не тримає ідеально)."""
     m = m_true or rotation(rng)
     out = {}
     for p in ori.POSITIONS:
-        up = p["up_b"]
-        v = [sum(m[r][c] * up[r] for r in range(3)) * scale + bias[c] + rng.gauss(0, noise) for c in range(3)]
-        out[p["id"]] = v
+        up = list(p["up_b"])
+        if lean_deg and p["id"] in ("front", "back", "right"):
+            t = math.radians(rng.uniform(-lean_deg, lean_deg))
+            other = [0, 0, 1] if p["id"] != "right" else [0, 1, 0]
+            up = ori._unit([up[i] * math.cos(t) + other[i] * math.sin(t) for i in range(3)])
+        out[p["id"]] = reading(m, up, scale, bias, rng, noise)
     return m, out
 
 
@@ -44,6 +52,21 @@ class SolveTests(unittest.TestCase):
             self.assertAlmostEqual(r["accel_scale"], scale, delta=0.005)
             self.assertEqual(r["quality"], "добра")
 
+    def test_hand_held_edges_do_not_spoil_bias_and_scale(self):
+        # плату тримають рукою: нахил до 5° від вертикалі в кожному положенні. Точки лежать на тій самій сфері, тож зміщення й масштаб точні
+        rng = random.Random(21)
+        for _ in range(40):
+            bias = (rng.uniform(-0.2, 0.2), rng.uniform(-0.2, 0.2), rng.uniform(-0.2, 0.2))
+            scale = rng.uniform(0.9, 1.05)
+            m_true, vecs = simulate(rng, 0.001, bias, scale, lean_deg=5.0)
+            r = ori.solve(vecs)
+            for i in range(3):
+                self.assertAlmostEqual(r["accel_bias"][i], bias[i], delta=0.01)
+            self.assertAlmostEqual(r["accel_scale"], scale, delta=0.005)
+            for i in range(3):          # осі відхиляються не більш ніж на ~8° (нахил руки)
+                dot = sum(r["matrix"][i][j] * m_true[i][j] for j in range(3))
+                self.assertGreater(dot, math.cos(math.radians(8)))
+
     def test_corrected_vectors_match_expected_axes(self):
         rng = random.Random(5)
         m_true, vecs = simulate(rng, 0.0, (0.15, -0.07, 0.03), 0.952)
@@ -53,15 +76,20 @@ class SolveTests(unittest.TestCase):
             for i in range(3):
                 self.assertAlmostEqual(got[i], p["up_b"][i], places=3)
 
-    def test_roman_case_axes_turned_by_90_degrees(self):
+    def test_roman_case_sensor_turned_in_the_board(self):
         # датчик повернуто на 90° навколо вертикалі плати: його X дивиться «вперед», Y «вліво»
         m_true = [[0, -1, 0], [1, 0, 0], [0, 0, 1]]      # x_B = −y_s, y_B = x_s
         _, vecs = simulate(random.Random(1), 0.0, (0.15, -0.07, 0.0), 0.95, m_true=m_true)
         r = ori.solve(vecs)
-        right_tilt_sensor = [vecs["top"][i] * 0.9 + vecs["right"][i] * 0.1 for i in range(3)]       # трохи нахилена вправо
-        up_b = ori.apply(r, right_tilt_sensor)
-        self.assertLess(up_b[0], -0.05)                    # модель нахиляється вправо, а не вперед
+        # плату нахилили вправо (праве ребро вниз): up_B = (−s, 0, c) у осях плати
+        tilt = reading(m_true, [-0.1, 0.0, 0.995], 0.95, (0.15, -0.07, 0.0))
+        up_b = ori.apply(r, tilt)
+        self.assertLess(up_b[0], -0.05)                    # праве ребро вниз = x-складова вгору від'ємна
         self.assertAlmostEqual(up_b[1], 0.0, places=2)
+        # і вперед (ближнє ребро вгору, далеке вниз): up_B = (0, −s, c)
+        up_b = ori.apply(r, reading(m_true, [0.0, -0.1, 0.995], 0.95, (0.15, -0.07, 0.0)))
+        self.assertLess(up_b[1], -0.05)
+        self.assertAlmostEqual(up_b[0], 0.0, places=2)
 
     def test_gyro_bias_is_mean_of_windows(self):
         _, vecs = simulate(random.Random(2))
@@ -69,37 +97,47 @@ class SolveTests(unittest.TestCase):
         self.assertEqual(r["gyro_bias"], [-3.6, 0.45, -1.1])
         self.assertIsNone(ori.solve(vecs)["gyro_bias"])
 
-    def test_mirrored_assembly_is_rejected(self):
+    def test_left_edge_instead_of_right_is_rejected_as_mirrored(self):
         rng = random.Random(4)
-        _, vecs = simulate(rng)
-        vecs["left"], vecs["right"] = vecs["right"], vecs["left"]          # переплутані ліве й праве
+        m, vecs = simulate(rng)
+        vecs["right"] = reading(m, [1, 0, 0], 0.95, (0.14, -0.06, 0.0))      # поставили на ліве ребро
         with self.assertRaises(ori.OrientationError) as cm:
             ori.solve(vecs)
         self.assertIn("дзеркальн", str(cm.exception))
 
+    def test_front_and_back_swapped_is_rejected(self):
+        # ближнє й далеке переплутані: вісь y міняє знак, праве ребро це викриває дзеркальністю
+        rng = random.Random(7)
+        _, vecs = simulate(rng)
+        vecs["front"], vecs["back"] = vecs["back"], vecs["front"]
+        with self.assertRaises(ori.OrientationError):
+            ori.solve(vecs)
+
     def test_missing_or_unchanged_positions_are_rejected(self):
         _, vecs = simulate(random.Random(6))
         partial = dict(vecs)
-        del partial["left"]
+        del partial["right"]
         with self.assertRaises(ori.OrientationError):
             ori.solve(partial)
         same = {k: vecs["top"] for k in vecs}                              # плату не рухали
         with self.assertRaises(ori.OrientationError) as cm:
             ori.solve(same)
-        self.assertIn("замала", str(cm.exception))
+        self.assertIn("збігаються", str(cm.exception))
 
     def test_poor_quality_is_reported(self):
         rng = random.Random(8)
         _, vecs = simulate(rng, 0.0)
-        vecs["front"] = [v + 0.25 for v in vecs["front"]]                  # одне положення «поплило»
+        vecs["home"] = [v + 0.3 for v in vecs["home"]]                      # повернули не туди, де лежала на початку
         r = ori.solve(vecs)
         self.assertNotEqual(r["quality"], "добра")
-        self.assertGreater(r["residual_g"], 0.05)
+        self.assertGreater(r["home_offset_deg"], 5.0)
 
-    def test_entry_is_tagged(self):
+    def test_entry_is_tagged_and_keeps_geometry(self):
         _, vecs = simulate(random.Random(9))
         e = ori.entry(ori.solve(vecs), now=lambda: 1790000000)
-        self.assertEqual((e["mode"], e["created_unix"]), ("six", 1790000000))
+        self.assertEqual((e["mode"], e["created_unix"], e["long_side"]), ("five", 1790000000, "across"))
+        self.assertEqual(ori.entry(ori.solve(vecs), long_side="away")["long_side"], "away")
+        self.assertEqual(ori.entry(ori.solve(vecs), long_side="що завгодно")["long_side"], "across")
 
 
 class PositionCheckTests(unittest.TestCase):
@@ -107,6 +145,9 @@ class PositionCheckTests(unittest.TestCase):
         self.rng = random.Random(12)
         _, self.vecs = simulate(self.rng, 0.0)
         self.order = [p["id"] for p in ori.POSITIONS]
+
+    def test_five_positions_in_order(self):
+        self.assertEqual(self.order, ["top", "front", "back", "right", "home"])
 
     def test_accepts_each_expected_position_in_order(self):
         captured = []
@@ -117,15 +158,27 @@ class PositionCheckTests(unittest.TestCase):
 
     def test_rejects_wrong_position(self):
         captured = [self.vecs["top"]]
-        # на передньому ребрі очікується, а плату лишили лежати верхом угору
+        # на ближньому ребрі очікується, а плату лишили лежати верхом угору
         ok, why = ori.check_position(1, self.vecs["top"], captured)
         self.assertFalse(ok)
         self.assertIn("не те положення", why)
-        # на передньому ребрі очікується, а плату поклали на бік (праве ребро): теж кут 90°, але до третього положення це розрізнить
-        ok, _ = ori.check_position(1, self.vecs["right"], captured)
-        self.assertTrue(ok)               # перше ребро від «верхом угору» неможливо відрізнити; це перевіряється наступними
+        # далеке ребро має бути протилежним ближньому: те саме положення замість нього відхиляється
         captured = [self.vecs["top"], self.vecs["front"]]
-        ok, why = ori.check_position(2, self.vecs["top"], captured)         # «верхом донизу» очікується, а лежить угору
+        ok, _ = ori.check_position(2, self.vecs["front"], captured)
+        self.assertFalse(ok)
+        ok, _ = ori.check_position(2, self.vecs["back"], captured)
+        self.assertTrue(ok)
+
+    def test_home_must_return_to_the_first_position(self):
+        captured = [self.vecs[p] for p in ("top", "front", "back", "right")]
+        ok, why = ori.check_position(4, self.vecs["front"], captured)        # лишили на ребрі
+        self.assertFalse(ok)
+        self.assertIn("не те положення", why)
+        # нахил на 25° від початкового домашнього теж відхиляється (допуск ≈ 14°)
+        t = math.radians(25)
+        m = rotation(random.Random(12))
+        tilted = reading(m, [math.sin(t), 0.0, math.cos(t)], 0.95, (0.14, -0.06, 0.0))
+        ok, _ = ori.check_position(4, tilted, captured)
         self.assertFalse(ok)
 
     def test_rejects_wrong_length(self):
