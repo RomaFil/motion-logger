@@ -111,7 +111,7 @@
     <section class="view" id="view-events" aria-labelledby="h-events" hidden>
       <h1 id="h-events">Події</h1>
       <div class="chips" id="event-chips" role="group" aria-label="Фільтр подій"></div>
-      <div class="table-wrap"><table id="events-table"><thead><tr><th>Час, запуск</th><th>Подія</th><th>Деталі</th></tr></thead><tbody></tbody></table></div>
+      <div class="table-wrap"><table id="events-table"><thead><tr><th>Коли</th><th>Подія</th><th>Деталі</th></tr></thead><tbody></tbody></table></div>
       <p class="note" id="events-empty" hidden>Подій ще нема.</p>
     </section>
 
@@ -202,6 +202,24 @@
           </div>
           <p class="note">Перезапуск заново знаходить MPU6050, ADXL345 і GPS та починає новий запуск у лозі (старі дані лишаються). Перезавантаження займає близько хвилини.</p>
           <p class="result" id="svc-result" role="status"></p>
+        </section>
+
+        <section class="block">
+          <h2>Розмір лога</h2>
+          <p class="note" id="log-now">Читаю налаштування…</p>
+          <form id="log-form" class="form">
+            <div class="row">
+              <label>Розмір одного файла, МБ <input type="number" id="log-max" min="1" max="50" step="1" value="12"></label>
+              <label>Скільки старих файлів лишати <input type="number" id="log-keep" min="1" max="20" step="1" value="3"></label>
+            </div>
+            <p class="note" id="log-estimate"></p>
+            <div class="row">
+              <button type="submit" class="btn primary" id="log-apply">Застосувати й перезапустити запис</button>
+              <button type="button" class="btn" id="log-day">Рівно доба (12 МБ × 3)</button>
+            </div>
+          </form>
+          <p class="note">Лог росте ≈ 24–34 МБ на добу (4 рядки на секунду). Коли файл досягає розміру, він стає <code>motion.jsonl.1</code>, старі зсуваються, найстаріший видаляється: фізичний розмір обмежений числом (розмір × (кількість + 1)). Зміна правиться в <code>/etc/default/motion_logger</code> на платі (копія <code>.bak-dashboard</code>) і потребує перезапуску запису.</p>
+          <p class="result" id="log-result" role="status"></p>
         </section>
       </div>
     </section>

@@ -5,7 +5,8 @@ from motion_dashboard.control import Control, ControlError
 
 WIFI_TXT = "# мережі\nCOUNTRY=UA\nSSID=Home\nPSK=homepass1\nSSID2=Phone\nPSK2=phonepass\n"
 STATUS_OUT = ("uptime_s=8771.34\ntemp_c=40.8\nssid=Home\nsignal_dbm=-72\nip_wlan=192.168.0.240\nip_eth=\n"
-              "logger=running\nleds=auto\ndata_used_pct=1%\nlog_bytes=2479077\nkernel=6.12.61-v8-16k\n")
+              "logger=running\nleds=auto\ndata_used_pct=1%\nlog_bytes=2479077\nkernel=6.12.61-v8-16k\n"
+              "opts=--iio @mpu6050 --log /data/motion.jsonl --log-max-mb 50 --log-keep 10 --ui-gpio gpiochip0\nlog_total_bytes=5013333\n")
 SCAN_OUT = ("bssid / frequency / signal level / flags / ssid\n"
             "b8:fb\t2437\t-70\t[WPA2-PSK-CCMP][ESS]\tHome\n"
             "fa:32\t2437\t-75\t[WPA2-PSK-CCMP][ESS]\tHome\n"
@@ -19,6 +20,7 @@ class FakeBoard:
 
     def __init__(self, wifi=WIFI_TXT, status=STATUS_OUT, code=0):
         self.wifi, self.status, self.code = wifi, status, code
+        self.log_reply = "changed\n"
         self.calls = []
 
     def __call__(self, cmd, stdin=None):
@@ -34,6 +36,8 @@ class FakeBoard:
         if cmd == control.WIFI_WRITE_CMD:
             self.wifi = stdin.decode("utf-8")
             return 0, "written\n", ""
+        if "--log-max-mb {" in cmd or "sed -i -e 's/--log-max-mb" in cmd:
+            return 0, self.log_reply, ""
         if cmd == control.LED_AUTO_CMD:
             return 0, "auto\n", ""
         if "gpioset -m" in cmd:
@@ -168,6 +172,38 @@ class ControlTests(unittest.TestCase):
         self.assertEqual(Control(board).run("led_auto", {})["mode"], "auto")
         for action in ("wifi_apply", "logger_restart", "reboot"):
             self.assertTrue(Control(board).run(action, {})["started"])
+
+    def test_status_reports_log_limit_and_window(self):
+        st = Control(FakeBoard()).status()
+        self.assertEqual((st["log_max_mb"], st["log_keep"], st["log_total_bytes"]), (50, 10, 5013333))
+        self.assertEqual(list(st["log_window_days"]), [14.7, 22.9])     # 10×50 МБ / 34 МБ на добу … 11×50 МБ / 24 МБ на добу
+
+    def test_log_limit_edits_only_two_numbers(self):
+        board = FakeBoard()
+        r = Control(board).run("log_limit", {"max_mb": 12, "keep": 3})
+        cmd = [c for c, _ in board.calls if "sed -i" in c][0]
+        self.assertIn("--log-max-mb 12", cmd)
+        self.assertIn("--log-keep 3", cmd)
+        self.assertIn("bak-dashboard", cmd)                    # копія до першої зміни
+        self.assertEqual(r["total_mb_max"], 48)
+        self.assertEqual(list(r["window_days"]), [1.1, 2.0])         # від 3×12/34 до 4×12/24 діб
+        self.assertTrue(any("S99motion_logger restart" in c for c, _ in board.calls))   # і перезапуск запису
+
+    def test_log_limit_rejects_bad_numbers_and_injection(self):
+        for args in ({"max_mb": 0, "keep": 3}, {"max_mb": 51, "keep": 3}, {"max_mb": 12, "keep": 0}, {"max_mb": 12, "keep": 21},
+                     {"max_mb": "12; reboot", "keep": 3}, {"max_mb": 12.5, "keep": 3}, {"max_mb": True, "keep": 3}, {}):
+            board = FakeBoard()
+            with self.assertRaises(ControlError, msg=repr(args)):
+                Control(board).run("log_limit", args)
+            self.assertFalse(any("sed -i" in c for c, _ in board.calls))
+
+    def test_log_limit_when_file_has_no_parameters(self):
+        board = FakeBoard()
+        board.log_reply = "missing\n"
+        with self.assertRaises(ControlError) as cm:
+            Control(board).run("log_limit", {"max_mb": 12, "keep": 3})
+        self.assertEqual(cm.exception.status, 409)
+        self.assertFalse(any("S99motion_logger restart" in c for c, _ in board.calls))
 
     def test_unknown_action_is_rejected(self):
         with self.assertRaises(ControlError) as cm:

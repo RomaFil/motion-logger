@@ -147,6 +147,12 @@ class StoreRateAndApiTests(unittest.TestCase):
         self.assertEqual(snap["rate_log_lines_s"], 4.0)     # 4 рядки на секунду за часом лога, незалежно від прибуття
         self.assertTrue(snap["stillness"]["still"])
 
+    def test_accel2_mean_is_steady(self):
+        snap = self.make_store().snapshot(light=True)
+        avg = snap["accel2_avg"]
+        self.assertAlmostEqual(avg["z_g"], ACC[2])
+        self.assertEqual(avg["n"], 30)
+
     def test_snapshot_uses_calibration_bias(self):
         cal = Calibration(None)
         store = self.make_store(cal)
@@ -204,6 +210,50 @@ class EventDurationTests(unittest.TestCase):
         self.assertEqual(stop["duration_ms"], 2700)
         self.assertEqual(stop["peak_dev_g"], 0.09)
         self.assertEqual(snap["now_t_ms"], 19001)          # «скільки тому» рахується за часом лога поточного запуску
+
+
+class WallClockTests(unittest.TestCase):
+    def feed(self, store, lines):
+        for l in lines:
+            store.ingest_line(l)
+
+    def test_gps_utc_gives_real_time_for_events(self):
+        store = Store(wall_clock=lambda: 0)
+        # open без синхронізованого годинника (unix_ms безглуздий): час беремо з GPS
+        self.feed(store, ['{"t_ms":100,"src":"log","event":"open","boot_id":"b1","unix_ms":28085}',
+                          '{"t_ms":5200,"src":"accel","event":"MOVE_START"}',
+                          '{"t_ms":10000,"src":"gps","fix":true,"lat":50.0,"lon":30.0,"sats":6,"utc":"2026-11-14T18:00:10Z","hdop":1.2}'])
+        ev = store.snapshot(light=True)["events"][0]
+        self.assertEqual(ev["wall_src"], "час GPS")
+        import datetime
+        self.assertEqual(datetime.datetime.fromtimestamp(ev["wall_ms"] / 1000, datetime.timezone.utc).strftime("%H:%M:%S"), "18:00:05")   # 5,2 с від старту, GPS: 10 с = 18:00:10
+
+    def test_valid_board_clock_beats_gps_and_arrival(self):
+        store = Store(wall_clock=lambda: 1794679300.0)
+        self.feed(store, ['{"t_ms":1000,"src":"log","event":"open","boot_id":"b2","unix_ms":1794679200000}',
+                          '{"t_ms":4000,"src":"accel","event":"MOVE_START"}',
+                          '{"t_ms":9000,"src":"gps","fix":true,"lat":50.0,"lon":30.0,"sats":6,"utc":"2026-11-14T10:00:00Z"}'])
+        ev = store.snapshot(light=True)["events"][0]
+        self.assertEqual(ev["wall_src"], "годинник плати")
+        self.assertEqual(ev["wall_ms"], 1794679200000 - 1000 + 4000)
+
+    def test_arrival_time_is_only_a_fallback_for_live_rows(self):
+        store = Store(wall_clock=lambda: 2000.0)          # «зараз» = 2000 с
+        self.feed(store, ['{"t_ms":100,"src":"log","event":"open","boot_id":"b3","unix_ms":28085}',
+                          '{"t_ms":10000,"src":"accel","event":"MOVE_START"}'])
+        ev = store.snapshot(light=True)["events"][0]
+        self.assertEqual(ev["wall_src"], "час прибуття (приблизно)")
+        self.assertEqual(ev["wall_ms"], 2000000)          # останній рядок t=10 с прибув «зараз»: подія на ту саму мить
+
+    def test_catching_up_history_gets_no_arrival_time(self):
+        store = Store(wall_clock=lambda: 2000.0)
+        self.feed(store, ['{"t_ms":100,"src":"log","event":"open","boot_id":"b4","unix_ms":28085}'])
+        for i in range(120):                              # історія приходить пачкою: хибний «живий» час не ставимо
+            store.ingest_line('{"t_ms":%d,"src":"accel2","x_g":0,"y_g":0,"z_g":1}' % (200 + i * 1000))
+        store.ingest_line('{"t_ms":50000,"src":"accel","event":"MOVE_START"}')
+        ev = store.snapshot(light=True)["events"][0]
+        self.assertIsNotNone(ev["wall_src"])               # перші 80 рядків ще могли дати «приблизно», але не після пачки
+        self.assertLessEqual(2000000 - ev["wall_ms"], 200000)
 
 
 if __name__ == "__main__":

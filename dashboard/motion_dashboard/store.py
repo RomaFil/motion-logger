@@ -2,12 +2,14 @@
 
 import bisect
 import collections
+import datetime
+import itertools
 import threading
 import time
 
 from . import analysis, stillness
 from .calibration import Calibration
-from .parse import GpsChecker, parse_line
+from .parse import GpsChecker, PLAUSIBLE_UNIX_MS_MIN, parse_line
 
 MOVING_MATCH_MS = 1500   # GPS-точці ставимо «рух» з останньої секунди accel, якщо вона не далі за стільки
 EVENT_GPS_MS = 3000      # подію кладемо на карту за найближчою GPS-точкою не далі за стільки
@@ -23,11 +25,13 @@ SEEN_LIMIT = 50000
 
 
 class Store:
-    def __init__(self, region=None, clock=time.monotonic, calibration=None):
+    def __init__(self, region=None, clock=time.monotonic, calibration=None, wall_clock=time.time):
         self._lock = threading.Lock()
         self.calibration = calibration if calibration is not None else Calibration(None)
         self._log_times = collections.deque()   # t_ms рядків поточного запуску: частота за часом лога, а не за прибуттям
         self._clock = clock
+        self._wall_clock = wall_clock
+        self._wall = {}   # boot -> (зсув мс: unix_ms = t_ms + зсув, ранг джерела 1..3, назва джерела)
         self._checker = GpsChecker(region) if region else GpsChecker()
         self._events = collections.deque(maxlen=MAX_EVENTS)
         self._gps = collections.deque(maxlen=MAX_GPS)
@@ -103,12 +107,17 @@ class Store:
 
         src = obj["src"]
         self._raw.append(obj)
+        if src != "log" and isinstance(obj.get("t_ms"), (int, float)) and len(self._arrivals) <= 80:   # не наздоганяємо історію
+            self._set_wall(self._wall_clock() * 1000 - obj["t_ms"], 1, "час прибуття (приблизно)")
         if src != "log" and isinstance(obj.get("t_ms"), (int, float)):
             self._log_times.append(obj["t_ms"])
             while self._log_times and self._log_times[0] <= obj["t_ms"] - LOG_RATE_WINDOW_MS:   # півінтервал (t−10 с, t]: рівно 10 с
                 self._log_times.popleft()
         if src == "log" and obj.get("event") == "open":
             self._new_boot(obj)
+            u = obj.get("unix_ms")
+            if isinstance(u, (int, float)) and u >= PLAUSIBLE_UNIX_MS_MIN and isinstance(obj.get("t_ms"), (int, float)):
+                self._set_wall(u - obj["t_ms"], 3, "годинник плати")
         elif src == "accel" and isinstance(obj.get("event"), str):
             self._add_event(obj)
         elif src == "accel" and "second" in obj:
@@ -158,7 +167,28 @@ class Store:
             return None
         return last["moving"]
 
+    # --- реальний час подій -------------------------------------------------
+    # t_ms у лозі це мілісекунди від старту плати. Щоб показати «20:43:15», шукаємо зсув до справжнього часу, у порядку довіри:
+    # 3 годинник плати в рядку open (лише якщо він уже був синхронізований, на старті часто ще 1970 р.), 2 час UTC із GPS
+    # (точність ≈ 1 с), 1 час прибуття рядка на ноутбук (лише для «живих» рядків, не для історії при підключенні; ± кілька с).
+    def _set_wall(self, offset, rank, source):
+        cur = self._wall.get(self.boot_index)
+        if cur is None or rank >= cur[1]:
+            self._wall[self.boot_index] = (offset, rank, source)
+
+    def wall_ms(self, boot, t_ms):
+        w = self._wall.get(boot)
+        return (int(t_ms + w[0]), w[2]) if w else (None, None)
+
     def _add_gps(self, obj):
+        utc = obj.get("utc")
+        if obj.get("fix") is True and isinstance(utc, str) and (obj.get("sats") or 0) >= 4 and isinstance(obj.get("t_ms"), (int, float)):
+            try:
+                ms = datetime.datetime.fromisoformat(utc.replace("Z", "+00:00")).timestamp() * 1000
+            except ValueError:
+                ms = None
+            if ms is not None and ms >= PLAUSIBLE_UNIX_MS_MIN:
+                self._set_wall(ms - obj["t_ms"], 2, "час GPS")
         self.gps_row_last = {"t_ms": obj["t_ms"], "fix": obj.get("fix") is True, "sats": obj.get("sats")}
         if obj.get("fix") is True and isinstance(obj.get("lat"), (int, float)) \
                 and isinstance(obj.get("lon"), (int, float)):
@@ -176,6 +206,15 @@ class Store:
         else:
             self.gps_nofix += 1
 
+    def _accel2_mean(self, n=30):
+        """Середнє останніх n відліків ADXL345 (≈ n с). Один відлік шумить на ±1° нахилу, середнє за 30 с — на ±0,2°."""
+        rows = [r for r in itertools.islice(reversed(self._accel2), n) if r["boot"] == self.boot_index
+                and None not in (r.get("x_g"), r.get("y_g"), r.get("z_g"))]
+        if len(rows) < 3:
+            return None
+        return {"x_g": sum(r["x_g"] for r in rows) / len(rows), "y_g": sum(r["y_g"] for r in rows) / len(rows),
+                "z_g": sum(r["z_g"] for r in rows) / len(rows), "n": len(rows)}
+
     def _with_durations(self, events):
         """Пари MOVE_START/MOVE_STOP одного запуску: тривалість і пік відхилення прискорення за цей час."""
         by_boot = {}
@@ -184,6 +223,7 @@ class Store:
         out, open_start = [], {}
         for e in events:
             item = dict(e)
+            item["wall_ms"], item["wall_src"] = self.wall_ms(e["boot"], e["t_ms"])
             if e["event"] == "MOVE_START":
                 open_start[e["boot"]] = e["t_ms"]
             elif e["event"] == "MOVE_STOP" and e["boot"] in open_start:
@@ -310,6 +350,7 @@ class Store:
                 "stillness": stillness.assess(self._accel, self._accel2, self._gyro, bias_now, self.boot_index),
                 "phase": self.phase, "gps_row_last": self.gps_row_last,
                 "now_t_ms": self._log_times[-1] if self._log_times else None,
+                "accel2_avg": self._accel2_mean(),
                 "gps_last": last_gps, "gps_last_good": last_good, "accel_last": last_accel,
                 "source": dict(self.source),
                 "counters": {

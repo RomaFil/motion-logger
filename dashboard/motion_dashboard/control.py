@@ -156,6 +156,8 @@ if [ -n "$(pidof gpioset)" ]; then echo "leds=manual"; else echo "leds=auto"; fi
 echo "data_used_pct=$(df -k /data 2>/dev/null | awk 'NR==2{print $5}')"
 echo "log_bytes=$(ls -l /data/motion.jsonl 2>/dev/null | awk '{print $5}')"
 echo "kernel=$(uname -r)"
+echo "opts=$(sed -n 's/^MOTION_LOGGER_OPTS="\(.*\)"/\1/p' /etc/default/motion_logger 2>/dev/null | head -n 1)"
+echo "log_total_bytes=$(ls -l /data/motion.jsonl* 2>/dev/null | awk '{s+=$5} END{print s+0}')"
 """
 
 SCAN_CMD = "wpa_cli -i wlan0 scan >/dev/null 2>&1; sleep 4; wpa_cli -i wlan0 scan_results"
@@ -170,6 +172,28 @@ WIFI_APPLY_CMD = DETACH.format("sleep 2; /etc/init.d/S41wifi restart") + " echo 
 LOGGER_RESTART_CMD = DETACH.format(
     "kill $(pidof gpioset) 2>/dev/null; sleep 1; /etc/init.d/S99motion_logger restart") + " echo started"
 REBOOT_CMD = DETACH.format("sleep 1; reboot") + " echo started"
+
+LOG_MAX_MB_LIMIT = 50      # застосунок приймає й більше, але розділ /data має лише 1 ГБ
+LOG_KEEP_LIMIT = 20
+LOG_BYTES_PER_DAY_MB = (24, 34)   # виміряно 14.11.2026: ≈ 280 Б/с без фіксації GPS, ≈ 390 Б/с з фіксацією
+
+
+def log_limit_cmd(max_mb, keep):
+    """Правимо лише два числа в рядку MOTION_LOGGER_OPTS; підставляються тільки перевірені цілі."""
+    return (
+        "F=/etc/default/motion_logger; "
+        "grep -q -e '--log-max-mb [0-9]' $F && grep -q -e '--log-keep [0-9]' $F || {{ echo missing; exit 1; }}; "
+        "[ -f $F.bak-dashboard ] || cp $F $F.bak-dashboard; "
+        "sed -i -e 's/--log-max-mb [0-9][0-9]*/--log-max-mb {m}/' -e 's/--log-keep [0-9][0-9]*/--log-keep {k}/' $F && sync && echo changed"
+    ).format(m=int(max_mb), k=int(keep))
+
+
+def window_days(max_mb, keep):
+    """Скільки діб лога лишається: (від, до) за найшвидшого й найповільнішого росту; найменше після ротації keep×max, найбільше (keep+1)×max."""
+    lo = keep * max_mb / LOG_BYTES_PER_DAY_MB[1]
+    hi = (keep + 1) * max_mb / LOG_BYTES_PER_DAY_MB[0]
+    return round(lo, 1), round(hi, 1)
+
 
 LED_AUTO_CMD = ("kill $(pidof gpioset) 2>/dev/null; [ -f /run/dash_led.dm ] && kill $(cat /run/dash_led.dm) 2>/dev/null;"
                 " rm -f /run/dash_led.dm; sleep 1; /etc/init.d/S99motion_logger start; echo auto")
@@ -212,7 +236,7 @@ class Control:
     """Дії над платою. runner(cmd, stdin) повертає (код, stdout, stderr); у тестах його підміняють."""
 
     ACTIONS = ("wifi_list", "wifi_scan", "wifi_add", "wifi_remove", "wifi_apply",
-               "logger_restart", "led_set", "led_auto", "reboot")
+               "logger_restart", "led_set", "led_auto", "reboot", "log_limit")
 
     def __init__(self, runner):
         self._runner = runner
@@ -242,7 +266,12 @@ class Control:
             except (KeyError, ValueError):
                 return None
 
+        opts = kv.get("opts", "")
+        mm, kk = re.search(r"--log-max-mb\s+(\d+)", opts), re.search(r"--log-keep\s+(\d+)", opts)
+        log_max, log_keep = (int(mm.group(1)) if mm else None), (int(kk.group(1)) if kk else None)
         return {
+            "log_max_mb": log_max, "log_keep": log_keep, "log_total_bytes": num("log_total_bytes", int),
+            "log_window_days": window_days(log_max, log_keep) if log_max and log_keep else None,
             "uptime_s": num("uptime_s", float), "temp_c": num("temp_c", float), "ssid": kv.get("ssid") or None,
             "signal_dbm": num("signal_dbm", int), "ip_wlan": kv.get("ip_wlan") or None,
             "ip_eth": kv.get("ip_eth") or None, "logger": kv.get("logger"), "leds": kv.get("leds"),
@@ -320,6 +349,20 @@ class Control:
         self._ok(LOGGER_RESTART_CMD, fail="Не вдалося перезапустити запис.")
         return {"started": True, "note": "Запис і датчики перезапускаються (≈ 5–10 с). У логу з'явиться новий запуск."}
 
+    # --- обмеження розміру лога ---
+    def log_limit(self, max_mb, keep):
+        if isinstance(max_mb, bool) or isinstance(keep, bool) or not isinstance(max_mb, int) or not isinstance(keep, int):
+            raise ControlError("Розмір файла й кількість файлів мають бути цілими числами.")
+        if not 1 <= max_mb <= LOG_MAX_MB_LIMIT or not 1 <= keep <= LOG_KEEP_LIMIT:
+            raise ControlError("Розмір файла: 1–%d МБ, кількість старих файлів: 1–%d." % (LOG_MAX_MB_LIMIT, LOG_KEEP_LIMIT))
+        out = self._ok(log_limit_cmd(max_mb, keep), fail="Не вдалося змінити налаштування лога.")
+        if "changed" not in out:
+            raise ControlError("У /etc/default/motion_logger нема параметрів --log-max-mb і --log-keep, змінювати нічого.", 409)
+        self._ok(LOGGER_RESTART_CMD, fail="Налаштування записано, але запис не перезапустився.")
+        lo, hi = window_days(max_mb, keep)
+        return {"max_mb": max_mb, "keep": keep, "window_days": [lo, hi], "total_mb_max": max_mb * (keep + 1),
+                "note": "Записано. Запис перезапускається (≈ 5–10 с). Лог тримає від %s до %s діб, не більше %d МБ." % (lo, hi, max_mb * (keep + 1))}
+
     # --- світлодіоди ---
     def led_set(self, levels):
         if not isinstance(levels, dict):
@@ -357,4 +400,6 @@ class Control:
             return self.wifi_remove(args.get("ssid"), bool(args.get("force_current")))
         if action == "led_set":
             return self.led_set(args.get("levels"))
+        if action == "log_limit":
+            return self.log_limit(args.get("max_mb"), args.get("keep"))
         return getattr(self, action)()

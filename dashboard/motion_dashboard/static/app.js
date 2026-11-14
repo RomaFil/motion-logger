@@ -65,7 +65,7 @@
     dot.className = "dot " + cls;
     text.textContent = (s.kind === "ssh" ? "Плата по SSH: " : s.kind === "file" ? "Файл: " : "Джерело: ") + (STATUS_TEXT[s.status] || s.status);
     $("conn").title = s.detail || "";
-    $("rail-foot").textContent = snap.now_t_ms != null ? "Запис на платі працює вже " + U.dur(snap.now_t_ms / 1000) : "";
+    $("rail-foot").textContent = snap.now_t_ms != null ? "Плата ввімкнена вже " + U.dur(snap.now_t_ms / 1000) : "";
   }
 
   // Поправка акселерометра з калібрування (якщо є): (сире − зміщення) · масштаб.
@@ -78,7 +78,7 @@
   // сильно, коли плата стоїть, і слабко, коли рухається.
   var upSmooth = null;
   function smoothUp(v, moving) {
-    var k = moving ? 0.6 : 0.06;
+    var k = moving ? 0.6 : 0.15;   // у спокої v вже середнє за 30 с, тож згладжуємо лише ступінчастість
     upSmooth = upSmooth ? [0, 1, 2].map(function (i) { return upSmooth[i] + (v[i] - upSmooth[i]) * k; }) : v.slice();
     return upSmooth;
   }
@@ -90,6 +90,13 @@
     if (e.boot !== snap.boot.index) return "раніше, до перезапуску плати";
     var s = Math.max(0, (snap.now_t_ms - e.t_ms) / 1000);
     return s < 90 ? num(s, 0) + " с тому" : s < 5400 ? num(s / 60, 0) + " хв тому" : num(s / 3600, 1) + " год тому";
+  }
+  // Мітка часу події: сьогодні лише години, раніше з датою. Джерело часу (годинник плати, GPS, прибуття) у підказці.
+  function eventClock(e) {
+    if (e.wall_ms == null) return "";
+    var d = new Date(e.wall_ms), now = new Date(), same = d.toDateString() === now.toDateString();
+    var t = d.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    return same ? t : d.toLocaleDateString("uk-UA", { day: "2-digit", month: "2-digit" }) + " " + t;
   }
   function eventText(e) {
     var parts = [];
@@ -107,8 +114,11 @@
     var flowing = c.rate_lines_s > 0 || (snap.source.kind === "file" && snap.source.status === "finished");
     if (a2 && typeof a2.z_g === "number") {
       var mag = Math.hypot(a2.x_g, a2.y_g, a2.z_g), tilt = Math.acos(Math.max(-1, Math.min(1, a2.z_g / (mag || 1)))) * 180 / Math.PI;
-      board.setPose(smoothUp(corrected(a2), ac && ac.moving), undefined, false);
-      parts.push("нахил плати " + num(tilt, 0) + "°");
+      var still = snap.stillness && snap.stillness.still && !(ac && ac.moving), src = (still && snap.accel2_avg) ? snap.accel2_avg : a2;
+      var sv = smoothUp(corrected(src), !still);
+      board.setPose(sv, undefined, false);
+      mag = Math.hypot(sv[0], sv[1], sv[2]); tilt = Math.acos(Math.max(-1, Math.min(1, sv[2] / (mag || 1)))) * 180 / Math.PI;
+      parts.push("нахил плати " + num(tilt, 1) + "°" + (still ? " (середнє за 30 с)" : ""));
     }
     if (g && typeof g.x_dps === "number") {
       var b = snap.gyro_bias || [0, 0, 0];
@@ -153,8 +163,8 @@
     var feed = $("now-feed"); clear(feed);
     snap.events.slice(-6).reverse().forEach(function (e) {
       feed.appendChild(h("li", {}, h("span", { "class": "ev-dot", style: "background:" + (U.EVENT_COLORS[e.event] || "#8a95a5") }),
-        h("span", {}, U.EVENT_NAMES[e.event] || e.event, h("span", { "class": "sub", text: eventText(e) })),
-        h("span", { "class": "when", text: eventAge(e) })));
+        h("span", {}, U.EVENT_NAMES[e.event] || e.event, h("span", { "class": "sub", text: [eventAge(e), eventText(e)].filter(Boolean).join(" · ") })),
+        h("span", { "class": "when", title: e.wall_src || "", text: eventClock(e) || clock(e.t_ms) })));
     });
     if (!snap.events.length) feed.appendChild(h("li", {}, h("span"), h("span", { "class": "note", text: "Подій ще нема." }), h("span")));
   }
@@ -182,7 +192,7 @@
       var txt = eventText(e);
       if (txt) det.push(txt);
       if (e.lat != null) det.push("є позиція GPS");
-      body.appendChild(h("tr", {}, h("td", { text: e.boot === snap.boot.index ? eventAge(e) + " (" + clock(e.t_ms) + " від старту плати)" : "раніше, на " + clock(e.t_ms) + " від старту плати" }),
+      body.appendChild(h("tr", {}, h("td", { title: e.wall_src || "", text: eventClock(e) ? eventClock(e) + " · " + eventAge(e) : (e.boot === snap.boot.index ? eventAge(e) + " (" + clock(e.t_ms) + " від старту плати)" : "раніше, на " + clock(e.t_ms) + " від старту плати") }),
         h("td", {}, h("span", { "class": "ev-dot", style: "background:" + (U.EVENT_COLORS[e.event] || "#8a95a5") }), " " + (U.EVENT_NAMES[e.event] || e.event)),
         h("td", { text: det.join(" · ") || "—" })));
     });
@@ -302,8 +312,15 @@
         f.appendChild(fact("Світлодіоди", s.leds === "manual" ? "ручний режим" : "автоматично", s.leds === "manual" ? "запис зупинено, повернеться сам" : null, s.leds === "manual" ? "warn" : ""));
         f.appendChild(fact("Процесор", s.temp_c != null ? num(s.temp_c, 1) + " °C" : "—", s.kernel ? "ядро " + s.kernel : null));
         f.appendChild(fact("Працює вже", up != null ? U.dur(up) : "—"));
-        f.appendChild(fact("Розділ даних", s.data_used_pct || "—", s.log_bytes != null ? "лог " + num(s.log_bytes / 1048576, 1) + " МБ" : null));
+        f.appendChild(fact("Розділ даних", s.data_used_pct || "—", s.log_total_bytes != null ? "усі файли лога " + num(s.log_total_bytes / 1048576, 1) + " МБ" : (s.log_bytes != null ? "лог " + num(s.log_bytes / 1048576, 1) + " МБ" : null)));
+        Control.logStatus(s);
       }).catch(function (e) { var f = $("st-facts"); clear(f); f.appendChild(fact("Стан плати", "недоступний", e.message, "bad")); });
+    },
+    logStatus: function (s) {
+      var n = $("log-now");
+      if (s.log_max_mb == null) { n.textContent = "Не вдалося прочитати --log-max-mb і --log-keep з /etc/default/motion_logger."; return; }
+      var w = s.log_window_days;
+      n.textContent = "Зараз: файл " + s.log_max_mb + " МБ × " + (s.log_keep + 1) + " (поточний і " + s.log_keep + " старих), не більше " + (s.log_max_mb * (s.log_keep + 1)) + " МБ; лога вистачає на " + (w ? num(w[0], 1) + "–" + num(w[1], 1) + " діб" : "?") + ".";
     },
     nets: function () {
       ctl("wifi_list").then(function (r) {
@@ -350,6 +367,19 @@
     $("wifi-apply").addEventListener("click", function () {
       confirmDialog("Перезапустити Wi-Fi на платі?", "Зв'язок із платою зникне на 10–30 с. Якщо жодна збережена мережа не працює, плата лишиться без Wi-Fi (тоді допоможе кабель Ethernet або консоль).", "Перезапустити").then(function (ok) {
         if (ok) busy($("wifi-apply"), ctl("wifi_apply")).then(function (r) { say("wifi-result", r.ok, r.ok ? r.note : r.error); });
+      });
+    });
+    var logEst = function () {
+      var m = +$("log-max").value, k = +$("log-keep").value;
+      $("log-estimate").textContent = m > 0 && k > 0 ? "Вийде: не більше " + (m * (k + 1)) + " МБ, лога вистачить на " + num(k * m / 34, 1) + "–" + num((k + 1) * m / 24, 1) + " діб." : "";
+    };
+    ["log-max", "log-keep"].forEach(function (id) { $(id).addEventListener("input", logEst); }); logEst();
+    $("log-day").addEventListener("click", function () { $("log-max").value = 12; $("log-keep").value = 3; logEst(); });
+    $("log-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var m = parseInt($("log-max").value, 10), k = parseInt($("log-keep").value, 10);
+      confirmDialog("Змінити обмеження лога?", "Файл " + m + " МБ, старих файлів " + k + ": не більше " + (m * (k + 1)) + " МБ. Запис на кілька секунд зупиниться. Старі файли, що не вміщуються, видаляться при наступній ротації.", "Застосувати").then(function (ok) {
+        if (ok) busy($("log-apply"), ctl("log_limit", { max_mb: m, keep: k })).then(function (r) { say("log-result", r.ok, r.ok ? r.note : r.error); setTimeout(function () { Control.status(); }, 12000); });
       });
     });
     var row = $("led-row");
