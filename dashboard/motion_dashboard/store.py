@@ -5,14 +5,18 @@ import collections
 import threading
 import time
 
+from . import analysis
 from .parse import GpsChecker, parse_line
 
 MOVING_MATCH_MS = 1500   # GPS-точці ставимо «рух» з останньої секунди accel, якщо вона не далі за стільки
 EVENT_GPS_MS = 3000      # подію кладемо на карту за найближчою GPS-точкою не далі за стільки
 MAX_EVENTS = 500
-MAX_GPS = 5000
-MAX_ACCEL = 3600  # відліків «accel» (по одному на секунду) ≈ година
+MAX_GPS = 14400
+MAX_ACCEL = 14400  # відліків «accel» (по одному на секунду) ≈ 4 години
+MAX_SENSOR = 14400  # відліків accel2 і gyro (по одному на секунду) ≈ 4 години
+MAX_RAW = 400      # останніх «сирих» рядків для вкладки «Сирі дані»
 RATE_WINDOW_S = 10.0
+BIAS_REFRESH_S = 30.0  # зміщення нуля гіроскопа перерахунок не частіше
 SEEN_LIMIT = 50000
 
 
@@ -24,6 +28,10 @@ class Store:
         self._events = collections.deque(maxlen=MAX_EVENTS)
         self._gps = collections.deque(maxlen=MAX_GPS)
         self._accel = collections.deque(maxlen=MAX_ACCEL)
+        self._accel2 = collections.deque(maxlen=MAX_SENSOR)
+        self._gyro = collections.deque(maxlen=MAX_SENSOR)
+        self._raw = collections.deque(maxlen=MAX_RAW)
+        self.phase = "waiting"   # waiting до першого руху, moving, stopped після зупинки (як три світлодіоди)
         self._arrivals = collections.deque()  # (час, байти) прийнятих рядків
         self._seen = set()
         self._seen_order = collections.deque()
@@ -42,6 +50,8 @@ class Store:
         self.boot_unix_ms = None
         self.accel2_last = None
         self.gyro_last = None
+        self.gps_row_last = None
+        self._bias_cache = (None, None)   # (час розрахунку, (зміщення, відліків))
 
     # --- керування джерелом -------------------------------------------------
     def set_source(self, kind, status, detail=""):
@@ -88,6 +98,7 @@ class Store:
             self._arrivals.popleft()
 
         src = obj["src"]
+        self._raw.append(obj)
         if src == "log" and obj.get("event") == "open":
             self._new_boot(obj)
         elif src == "accel" and isinstance(obj.get("event"), str):
@@ -99,8 +110,10 @@ class Store:
             })
         elif src == "accel2":
             self.accel2_last = {k: obj.get(k) for k in ("t_ms", "x_g", "y_g", "z_g")}
+            self._accel2.append(dict(self.accel2_last, boot=self.boot_index))
         elif src == "gyro":
             self.gyro_last = {k: obj.get(k) for k in ("t_ms", "x_dps", "y_dps", "z_dps", "temp_c")}
+            self._gyro.append(dict(self.gyro_last, boot=self.boot_index))
         elif src == "gps":
             self._add_gps(obj)
 
@@ -110,12 +123,17 @@ class Store:
             self.boot_id = obj.get("boot_id")
             self.boot_unix_ms = obj.get("unix_ms")
             self._checker.new_boot(obj)
+            self.phase = "waiting"
             self._seen.clear()
             self._seen_order.clear()
 
     def _add_event(self, obj):
         name = obj["event"]
         self.event_counts[name] = self.event_counts.get(name, 0) + 1
+        if name == "MOVE_START":
+            self.phase = "moving"
+        elif name == "MOVE_STOP":
+            self.phase = "stopped"
         item = {"boot": self.boot_index, "t_ms": obj["t_ms"], "event": name}
         for key in ("duration_ms", "magnitude_g"):
             if key in obj:
@@ -132,6 +150,7 @@ class Store:
         return last["moving"]
 
     def _add_gps(self, obj):
+        self.gps_row_last = {"t_ms": obj["t_ms"], "fix": obj.get("fix") is True, "sats": obj.get("sats")}
         if obj.get("fix") is True and isinstance(obj.get("lat"), (int, float)) \
                 and isinstance(obj.get("lon"), (int, float)):
             reasons = self._checker.check(obj)
@@ -170,8 +189,54 @@ class Store:
             out.append(item)
         return out
 
+    # --- ряди й аналіз для вкладок ------------------------------------------
+    def series(self, tail=None):
+        """Ряди поточного запуску для графіків і карти (важкий запит, сторінка просить його рідко).
+
+        tail: лишити лише останні tail точок кожного ряду (для невеликих графіків)."""
+        with self._lock:
+            b = self.boot_index
+            out = {"boot": b}
+            for name, rows in (("gps", self._gps), ("accel", self._accel), ("accel2", self._accel2), ("gyro", self._gyro)):
+                items = [r for r in rows if r["boot"] == b]
+                out[name] = items[-tail:] if tail else items
+            return out
+
+    def raw_rows(self, src=None, limit=100):
+        """Останні рядки лога (розібрані), нові першими; src — фільтр за полем src (accel, gps, ...)."""
+        limit = max(1, min(int(limit), MAX_RAW))
+        with self._lock:
+            rows = [r for r in self._raw if src in (None, "", "all") or r.get("src") == src]
+            return list(reversed(rows[-limit:]))
+
+    def sessions(self):
+        """Сеанси руху всіх запусків, нові першими (лише підсумки, без відліків)."""
+        with self._lock:
+            accel, accel2, gyro, gps = list(self._accel), list(self._accel2), list(self._gyro), list(self._gps)
+        out = []
+        for sess in analysis.find_sessions(accel):
+            res = analysis.analyze_session(sess, accel, accel2, gyro, gps)
+            if res is not None:
+                out.append(analysis.session_summary(res))
+        out.reverse()
+        return out
+
+    def session_detail(self, boot, start_ms, speed_ms=None):
+        with self._lock:
+            accel, accel2, gyro, gps = list(self._accel), list(self._accel2), list(self._gyro), list(self._gps)
+        for sess in analysis.find_sessions(accel):
+            if sess["boot"] == boot and sess["start_ms"] == start_ms:
+                res = analysis.analyze_session(sess, accel, accel2, gyro, gps, speed_ms=speed_ms)
+                if res is not None:
+                    pts = [p for p in gps if p["boot"] == boot and start_ms <= p["t_ms"] <= sess["end_ms"]]
+                    res["gps"] = [{"t_ms": p["t_ms"], "lat": p["lat"], "lon": p["lon"], "suspicious": p["suspicious"]}
+                                  for p in pts]
+                return res
+        return None
+
     # --- знімок для сторінки ------------------------------------------------
-    def snapshot(self):
+    def snapshot(self, light=False):
+        """light=True: без повних рядів gps/accel (їх віддає series), лише останні значення — для частого опитування."""
         with self._lock:
             now = self._clock()
             recent = [(t, b) for (t, b) in self._arrivals if now - t <= RATE_WINDOW_S]
@@ -182,7 +247,15 @@ class Store:
             rate_bytes = sum(b for _, b in recent) / span if recent else 0.0
             accel = [a for a in self._accel if a["boot"] == self.boot_index]
             events = self._events_with_position(list(self._events)[-200:])
-            return {
+            last_gps = self._gps[-1] if self._gps else None
+            last_good = next((p for p in reversed(self._gps) if not p["suspicious"]), None)
+            last_accel = self._accel[-1] if self._accel and self._accel[-1]["boot"] == self.boot_index else None
+            if self._bias_cache[0] is None or self._bias_cache[1][1] == 0 or now - self._bias_cache[0] > BIAS_REFRESH_S:
+                self._bias_cache = (now, analysis.estimate_gyro_bias(list(self._gyro), list(self._accel), self.boot_index))
+            snap = {
+                "gyro_bias": list(self._bias_cache[1][0]),
+                "phase": self.phase, "gps_row_last": self.gps_row_last,
+                "gps_last": last_gps, "gps_last_good": last_good, "accel_last": last_accel,
                 "source": dict(self.source),
                 "counters": {
                     "lines": self.lines, "bad_lines": self.bad_lines, "duplicates": self.duplicates,
@@ -194,8 +267,10 @@ class Store:
                 },
                 "boot": {"index": self.boot_index, "boot_id": self.boot_id, "unix_ms": self.boot_unix_ms},
                 "events": events,
-                "gps": list(self._gps),
-                "accel": accel,
                 "accel2_last": self.accel2_last,
                 "gyro_last": self.gyro_last,
             }
+            if not light:
+                snap["gps"] = list(self._gps)
+                snap["accel"] = accel
+            return snap

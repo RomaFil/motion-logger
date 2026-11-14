@@ -3,6 +3,7 @@
 import argparse
 import sys
 
+from .control import Control, make_ssh_runner
 from .server import make_server
 from .sources import CommandSource, DEFAULT_REMOTE_LOG, FileSource, ssh_command
 from .store import Store
@@ -28,6 +29,8 @@ def build_parser():
     ap.add_argument("--remote-cmd", help="повна команда на Pi замість tail -n 1000 -F <remote-log>")
     ap.add_argument("--ssh-arg", action="append", default=[], metavar="АРГ",
                     help="додатковий аргумент для ssh, можна повторювати (наприклад -i, ключ)")
+    ap.add_argument("--no-control", action="store_true",
+                    help="з --ssh: вимкнути вкладку «Керування» (Wi-Fi, світлодіоди, перезапуск); лише перегляд")
     ap.add_argument("--host", default="127.0.0.1", help="адреса, на якій слухає дашборд (%(default)s)")
     ap.add_argument("--port", type=int, default=8765, help="порт дашборда (%(default)s)")
     ap.add_argument("--region", type=parse_region, metavar="LAT_MIN,LAT_MAX,LON_MIN,LON_MAX",
@@ -47,8 +50,12 @@ def main(argv=None):
                                kind="ssh", detail=args.ssh + ":" + args.remote_log)
     source.start()
 
-    server = make_server(store, args.host, args.port)
+    control = None
+    if args.ssh and not args.no_control:
+        control = Control(make_ssh_runner(args.ssh, args.ssh_arg))
+    server = make_server(store, args.host, args.port, control=control)
     print("Дашборд: http://%s:%d/  (Ctrl+C щоб зупинити)" % (args.host, args.port), flush=True)
+    print("Керування платою: %s" % ("увімкнено (через SSH)" if control else "вимкнено"), flush=True)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print("Увага: сторінка без пароля, слухає не лише цей комп'ютер.", file=sys.stderr)
     try:
