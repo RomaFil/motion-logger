@@ -1,236 +1,367 @@
 "use strict";
-/* Дашборд Motion Logger: раз на секунду бере /api/state і малює лічильники, карту, графік і таблиці.
-   Дані з лога вставляються лише через textContent (не innerHTML), щоб рядок лога не міг додати розмітку. */
-
-// Пороги фільтра руху (README репозиторію, core/motion_defaults.h): вхід 0,03 g, вихід 0,015 g.
-const THRESHOLD_ENTER_G = 0.03;
-const THRESHOLD_EXIT_G = 0.015;
-const POLL_MS = 1000;
-const REASONS = {
-  utc_far_from_clock: "час UTC з GPS не збігається з годинником Pi",
-  outside_region: "позиція поза очікуваним регіоном",
-  jump: "стрибок позиції швидше за 100 м/с",
-};
-const SOURCE_TEXT = {
-  idle: "очікування", connecting: "підключення…", connected: "підключено", reconnecting: "перепідключення…",
-  reading: "читання файлу", waiting: "чекаю файл", finished: "файл прочитано", stopped: "зупинено", error: "помилка",
-};
-
-function el(tag, cls, text) {
-  const e = document.createElement(tag);
-  if (cls) e.className = cls;
-  if (text !== undefined && text !== null) e.textContent = text;
-  return e;
-}
-function fmtTime(ms) {
-  const s = Math.floor(ms / 1000), m = Math.floor(s / 60);
-  return m + ":" + String(s % 60).padStart(2, "0") + "." + String(Math.round(ms % 1000)).padStart(3, "0");
-}
-function fmtBytes(b) { return b < 1024 ? b + " Б" : b < 1048576 ? (b / 1024).toFixed(1) + " КБ" : (b / 1048576).toFixed(2) + " МБ"; }
-function fmtNum(x, d) { return typeof x === "number" ? x.toFixed(d) : "—"; }
-
-/* ---------- лічильники ---------- */
-function renderTiles(c) {
-  const tiles = [
-    ["Подій", c.events_total, Object.entries(c.events).map(([k, v]) => k + " " + v).join(", ") || "—"],
-    ["Рядків лога", c.lines, c.bad_lines ? "пошкоджених: " + c.bad_lines : "пошкоджених нема"],
-    ["Швидкість запису", c.rate_lines_s.toFixed(1) + " р/с", fmtBytes(Math.round(c.rate_bytes_s)) + "/с, за 10 с"],
-    ["Прийнято з лога", fmtBytes(c.bytes), c.duplicates ? "дублів відкинуто: " + c.duplicates : "дублів нема"],
-    ["GPS-точок", c.gps_fix, "підозрілих: " + c.gps_suspicious + ", без фіксації: " + c.gps_nofix],
-    ["Запусків плати", c.boots, "рядків open у логу"],
-  ];
-  const box = document.getElementById("tiles");
-  box.replaceChildren(...tiles.map(([label, value, sub]) => {
-    const t = el("div", "tile");
-    t.append(el("div", "label", label), el("div", "value", String(value)), el("div", "sub", sub));
-    return t;
-  }));
-}
-
-/* ---------- стан джерела ---------- */
-function renderStatus(snap, failed) {
-  const dot = document.getElementById("status-dot"), text = document.getElementById("status-text");
-  if (failed) { dot.className = "dot bad"; text.textContent = "Нема зв'язку з дашбордом"; return; }
-  const s = snap.source;
-  const cls = s.status === "connected" || s.status === "reading" || s.status === "finished" ? "ok"
-            : s.status === "error" ? "bad" : "warn";
-  dot.className = "dot " + cls;
-  const label = s.kind === "ssh" ? "Pi по SSH" : s.kind === "file" ? "Файл" : "Джерело";
-  text.textContent = label + ": " + (SOURCE_TEXT[s.status] || s.status) + (s.detail ? " · " + s.detail : "");
-}
-
-/* ---------- події ---------- */
-function renderEvents(snap) {
-  const body = document.querySelector("#events-table tbody");
-  const rows = snap.events.slice(-30).reverse();
-  document.getElementById("events-empty").hidden = rows.length > 0;
-  body.replaceChildren(...rows.map((e) => {
-    const tr = el("tr");
-    const badge = el("span", "badge " + (["MOVE_START", "MOVE_STOP", "FREE_FALL", "IMPACT"].includes(e.event) ? e.event : "other"), e.event);
-    const details = [];
-    if (e.duration_ms !== undefined) details.push("тривалість " + e.duration_ms + " мс");
-    if (e.magnitude_g !== undefined) details.push("модуль " + fmtNum(e.magnitude_g, 2) + " g");
-    const tdBadge = el("td"); tdBadge.append(badge);
-    tr.append(el("td", null, "#" + e.boot + " · " + fmtTime(e.t_ms)), tdBadge, el("td", "wrap", details.join(", ") || "—"));
-    return tr;
-  }));
-}
-
-/* ---------- графік (SVG без бібліотек) ---------- */
-function svgEl(name, attrs, text) {
-  const e = document.createElementNS("http://www.w3.org/2000/svg", name);
-  for (const [k, v] of Object.entries(attrs || {})) e.setAttribute(k, v);
-  if (text !== undefined) e.textContent = text;
-  return e;
-}
-function renderChart(snap) {
-  const svg = document.getElementById("chart"), note = document.getElementById("chart-note");
-  const W = 600, H = 240, L = 44, R = 12, T = 12, B = 28;
-  svg.replaceChildren();
-  const pts = snap.accel.filter((p) => typeof p.avg_dev_g === "number");
-  if (pts.length < 2) {
-    svg.append(svgEl("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, "Даних про рух ще нема"));
-    note.textContent = "";
-    return;
-  }
-  const t0 = pts[0].t_ms, t1 = pts[pts.length - 1].t_ms;
-  const maxY = Math.max(0.12, ...pts.map((p) => p.avg_dev_g)) * 1.1;
-  const x = (t) => L + ((t - t0) / Math.max(1, t1 - t0)) * (W - L - R);
-  const y = (g) => T + (1 - g / maxY) * (H - T - B);
-  const css = getComputedStyle(document.documentElement);
-  const color = (n) => css.getPropertyValue(n).trim();
-
-  // смуги «рух: так»
-  let runStart = null;
-  const closeRun = (endT) => {
-    if (runStart !== null) svg.append(svgEl("rect", { x: x(runStart), y: T, width: Math.max(1, x(endT) - x(runStart)), height: H - T - B, fill: color("--accent"), opacity: "0.12" }));
-    runStart = null;
+/* Дашборд Motion Logger: розділи, опитування /api/state раз на секунду, карта, події, керування, сирі дані.
+   «Рух» і 3D-плата живуть у views.js і board3d.js. Дані з лога вставляються лише через textContent. */
+(function () {
+  var U = window.UI, h = U.h, clear = U.clear, num = U.num, clock = U.clock, getJSON = U.getJSON;
+  var KNOT = 0.514444;
+  // Виміряно 14.11.2026 на платі: при 4–5 супутниках нерухома плата «їхала» зі швидкістю ≈ 1,8 м/с, позиція блукала в середньому на 39 м
+  // (до 289 м); при ≥ 6 супутниках швидкість ≈ 0,7 м/с. Тому «точна» позиція це ≥ 6 супутників і hdop ≤ 3.
+  var GOOD_SATS = 6, GOOD_HDOP = 3;
+  var ICONS = {
+    now: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z",
+    motion: "M3 12h4l3-8 4 16 3-8h4",
+    map: "M12 21s-6-5.2-6-10a6 6 0 1 1 12 0c0 4.8-6 10-6 10zM12 8.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
+    events: "M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01",
+    control: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5v4M9 15v4",
+    raw: "M4 5h16v14H4zM4 10h16M10 5v14"
   };
-  pts.forEach((p) => { if (p.moving) { if (runStart === null) runStart = p.t_ms; } else closeRun(p.t_ms); });
-  closeRun(t1);
+  var TABS = [["now", "Зараз"], ["motion", "Рух"], ["map", "Карта"], ["events", "Події"], ["control", "Керування"], ["raw", "Сирі дані"]];
+  var STATUS_TEXT = { idle: "очікування", connecting: "підключення…", connected: "підключено", reconnecting: "перепідключення…",
+    reading: "читання файлу", waiting: "чекаю файл", finished: "файл прочитано", stopped: "зупинено", error: "помилка" };
+  var REASONS = { utc_far_from_clock: "час UTC з GPS не збігається з годинником Pi", outside_region: "позиція поза очікуваним регіоном", jump: "стрибок позиції швидше за 100 м/с" };
 
-  // осі, сітка, пороги
-  for (let i = 0; i <= 4; i++) {
-    const g = (maxY * i) / 4;
-    svg.append(svgEl("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: color("--line"), "stroke-width": "1" }));
-    svg.append(svgEl("text", { x: L - 6, y: y(g) + 4, "text-anchor": "end" }, g.toFixed(2)));
-  }
-  for (const [g, label] of [[THRESHOLD_ENTER_G, "вхід 0,03"], [THRESHOLD_EXIT_G, "вихід 0,015"]]) {
-    svg.append(svgEl("line", { x1: L, x2: W - R, y1: y(g), y2: y(g), stroke: color("--warn"), "stroke-dasharray": "4 3", "stroke-width": "1" }));
-    svg.append(svgEl("text", { x: W - R, y: y(g) - 3, "text-anchor": "end" }, label + " g"));
-  }
-  const step = Math.max(1, Math.ceil((t1 - t0) / 1000 / 8 / 5) * 5);
-  for (let s = Math.ceil(t0 / 1000 / step) * step; s * 1000 <= t1; s += step) {
-    svg.append(svgEl("text", { x: x(s * 1000), y: H - 10, "text-anchor": "middle" }, s + " с"));
-  }
-  svg.append(svgEl("text", { x: 4, y: 10 }, "g"));
+  var snap = null, tab = "now", board = null, map = null, layers = {}, mapFitted = false, eventFilter = "all";
+  var $ = function (id) { return document.getElementById(id); };
 
-  // крива
-  svg.append(svgEl("polyline", { points: pts.map((p) => x(p.t_ms).toFixed(1) + "," + y(p.avg_dev_g).toFixed(1)).join(" "), fill: "none", stroke: color("--accent"), "stroke-width": "1.8" }));
-
-  // події поточного запуску
-  const evColor = { MOVE_START: "--ev-move", MOVE_STOP: "--ev-stop", FREE_FALL: "--ev-fall", IMPACT: "--ev-impact" };
-  snap.events.filter((e) => e.boot === snap.boot.index && e.t_ms >= t0 && e.t_ms <= t1).forEach((e, i) => {
-    const c = color(evColor[e.event] || "--muted");
-    svg.append(svgEl("line", { x1: x(e.t_ms), x2: x(e.t_ms), y1: T, y2: H - B, stroke: c, "stroke-width": "1.5" }));
-    // підписи сусідніх подій зсуваємо по висоті, щоб не накладались
-    const right = x(e.t_ms) > W - 90;
-    svg.append(svgEl("text", { x: x(e.t_ms) + (right ? -3 : 3), y: T + 10 + (i % 3) * 12, "text-anchor": right ? "end" : "start" }, e.event));
-  });
-  note.textContent = "Запуск #" + snap.boot.index + ": " + pts.length + " с, синя крива — середнє відхилення довжини вектора від повільного середнього, g; блідо-синя смуга — фільтр каже «рух».";
-}
-
-function renderSensors(snap) {
-  const parts = [];
-  const a = snap.accel2_last, g = snap.gyro_last;
-  if (a && typeof a.x_g === "number") parts.push("ADXL345: |a| = " + Math.sqrt(a.x_g ** 2 + a.y_g ** 2 + a.z_g ** 2).toFixed(3) + " g");
-  if (g) parts.push("гіроскоп MPU6050: " + [g.x_dps, g.y_dps, g.z_dps].map((v) => fmtNum(v, 2)).join(" / ") + " °/с, температура " + fmtNum(g.temp_c, 1) + " °C");
-  document.getElementById("sensors-note").textContent = parts.join(" · ");
-}
-
-/* ---------- GPS: карта і таблиця ---------- */
-const COLOR_MOVING = "#f0a050", COLOR_STILL = "#1f6feb";
-const EVENT_COLORS = { MOVE_START: "#2e7d32", MOVE_STOP: "#6b7280", FREE_FALL: "#b54708", IMPACT: "#c62828" };
-let map = null, validLayer = null, suspectLayer = null, eventLayer = null, lastValidCount = 0;
-function initMap() {
-  const note = document.getElementById("map-note");
-  if (typeof L === "undefined") {
-    document.getElementById("map").hidden = true;
-    note.textContent = "Карта недоступна: бібліотека Leaflet не завантажилась (потрібен інтернет). Позиції дивись у таблиці нижче.";
-    note.className = "note warn";
-    return;
-  }
-  map = L.map("map", { zoomControl: true }).setView([50.45, 30.52], 5);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
-  validLayer = L.layerGroup().addTo(map);
-  suspectLayer = L.layerGroup().addTo(map);
-  eventLayer = L.layerGroup().addTo(map);
-}
-function reasonsText(p) { return p.reasons.map((r) => REASONS[r] || r).join("; "); }
-function renderGps(snap) {
-  const valid = snap.gps.filter((p) => !p.suspicious), suspect = snap.gps.filter((p) => p.suspicious);
-  const note = document.getElementById("map-note");
-  if (map) {
-    validLayer.clearLayers(); suspectLayer.clearLayers(); eventLayer.clearLayers();
-    // трек ділимо на відрізки за станом: «рух» (помаранчевий) і «спокій» (синій); розрив понад 10 с чи інший запуск = нова лінія
-    let run = [], runKey = null, prev = null;
-    const flush = () => {
-      if (run.length > 1) L.polyline(run, { color: runKey === true ? COLOR_MOVING : COLOR_STILL, weight: 3 }).addTo(validLayer);
-      run = [];
-    };
-    valid.forEach((p) => {
-      const key = p.moving === true;
-      const contiguous = prev && p.boot === prev.boot && p.t_ms - prev.t_ms <= 10000;
-      if (!contiguous) flush();
-      else if (key !== runKey) { flush(); run = [[prev.lat, prev.lon]]; }  // нова лінія починається в кінці попередньої
-      runKey = key; run.push([p.lat, p.lon]); prev = p;
+  // ---------------------------------------------------------------------------------- навігація
+  function buildNav() {
+    var nav = $("nav");
+    TABS.forEach(function (t) {
+      var ic = U.svg("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }); ic.appendChild(U.svg("path", { d: ICONS[t[0]] }));
+      var b = h("button", { type: "button", "data-tab": t[0], onclick: function () { location.hash = t[0]; } });
+      b.appendChild(ic); b.appendChild(h("span", { text: t[1] }));
+      nav.appendChild(h("li", {}, b));
     });
-    flush();
-    // події: маркер у місці найближчої GPS-точки
-    snap.events.filter((e) => e.lat !== undefined).forEach((e) => {
-      L.circleMarker([e.lat, e.lon], { radius: 7, color: EVENT_COLORS[e.event] || "#6b7280", fillColor: EVENT_COLORS[e.event] || "#6b7280", fillOpacity: 0.85, weight: 2 })
-        .bindTooltip(e.event + " · #" + e.boot + " · " + fmtTime(e.t_ms) + (e.magnitude_g !== undefined ? " · " + fmtNum(e.magnitude_g, 2) + " g" : "")).addTo(eventLayer);
+  }
+  function show(id) {
+    if (!TABS.some(function (t) { return t[0] === id; })) id = "now";
+    if (tab === "motion" && id !== "motion") window.MotionView.deactivate();
+    tab = id;
+    TABS.forEach(function (t) { $("view-" + t[0]).hidden = t[0] !== id; });
+    Array.prototype.forEach.call($("nav").querySelectorAll("button"), function (b) {
+      if (b.getAttribute("data-tab") === id) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
     });
-    // підозрілі позиції не з'єднуємо лінією і не вважаємо справжнім треком
-    suspect.forEach((p) => L.circleMarker([p.lat, p.lon], { radius: 6, color: "#c62828", fill: false, dashArray: "3 3", weight: 2 })
-      .bindTooltip("Підозріла: " + reasonsText(p)).addTo(suspectLayer));
-    map.invalidateSize();  // перший опит приходить до того, як контейнер карти отримав розмір
-    if (valid.length && lastValidCount === 0) map.fitBounds(L.latLngBounds(valid.map((p) => [p.lat, p.lon])).pad(0.3), { maxZoom: 17 });
-    lastValidCount = valid.length;
-    if (!valid.length && suspect.length) map.fitBounds(L.latLngBounds(suspect.map((p) => [p.lat, p.lon])).pad(0.5), { maxZoom: 5 });
+    if (id === "now") { board.redraw(); pollSeries(); }
+    if (id === "motion") window.MotionView.activate();
+    if (id === "map") { initMap(); pollMap(); }
+    if (id === "events") renderEvents();
+    if (id === "control") { Control.ready = false; Control.activate(); }
+    if (id === "raw") { pollRaw(); renderCounters(); }
+    renderState();
   }
-  if (map) {
-    note.className = suspect.length && !valid.length ? "note warn" : "note";
-    note.textContent = !snap.gps.length ? "Позицій з фіксацією ще нема (без фіксації: " + snap.counters.gps_nofix + ")."
-      : valid.length + " достовірних точок: синя лінія — фільтр руху каже «спокій», помаранчева — «рух»; кола на карті — події (зелене MOVE_START, сіре MOVE_STOP, помаранчеве FREE_FALL, червоне IMPACT)"
-        + (suspect.length ? "; " + suspect.length + " підозрілих (червоні пунктирні кола, без лінії: сигнал, імовірно, підмінений)" : "") + ".";
-  }
-  const body = document.querySelector("#gps-table tbody");
-  body.replaceChildren(...snap.gps.slice(-8).reverse().map((p) => {
-    const tr = el("tr");
-    const st = el("td", "wrap"); st.append(el("span", "badge " + (p.suspicious ? "suspicious" : "ok"), p.suspicious ? "підозріла" : "ок"));
-    if (p.suspicious) st.append(" " + reasonsText(p));
-    tr.append(el("td", null, "#" + p.boot + " · " + fmtTime(p.t_ms)), el("td", null, fmtNum(p.lat, 5)), el("td", null, fmtNum(p.lon, 5)), el("td", null, p.sats === undefined || p.sats === null ? "—" : String(p.sats)), st);
-    return tr;
-  }));
-}
 
-/* ---------- цикл опитування ---------- */
-let busy = false;
-async function poll() {
-  if (busy) return;
-  busy = true;
-  try {
-    const r = await fetch("/api/state", { cache: "no-store" });
-    if (!r.ok) throw new Error("HTTP " + r.status);
-    const snap = await r.json();
-    renderStatus(snap, false); renderTiles(snap.counters); renderEvents(snap); renderChart(snap); renderSensors(snap); renderGps(snap);
-  } catch (err) {
-    renderStatus(null, true);
-  } finally {
-    busy = false;
+  // ---------------------------------------------------------------------------------- «Зараз»
+  function fact(label, value, sub, cls) {
+    return h("div", {}, h("dt", { text: label }), h("dd", { "class": cls || "" }, value, sub ? h("small", { text: sub }) : null));
   }
-}
-initMap();
-poll();
-setInterval(poll, POLL_MS);
+  function hdopWord(v) { return v == null ? "" : v <= 2 ? "точність добра" : v <= 5 ? "точність середня" : "точність погана"; }
+
+  function renderConn() {
+    var dot = $("conn-dot"), text = $("conn-text");
+    if (!snap) { dot.className = "dot bad"; text.textContent = "Нема зв'язку з дашбордом"; return; }
+    var s = snap.source, cls = (s.status === "connected" || s.status === "reading" || s.status === "finished") ? "ok" : s.status === "error" ? "bad" : "warn";
+    dot.className = "dot " + cls;
+    text.textContent = (s.kind === "ssh" ? "Плата по SSH: " : s.kind === "file" ? "Файл: " : "Джерело: ") + (STATUS_TEXT[s.status] || s.status);
+    $("conn").title = s.detail || "";
+    $("rail-foot").textContent = snap.boot.index ? "Запуск плати №" + snap.boot.index : "";
+  }
+
+  function renderNow() {
+    if (!snap) return;
+    var a2 = snap.accel2_last, g = snap.gyro_last, ac = snap.accel_last, c = snap.counters;
+    var stateEl = $("now-state"), sub = $("now-sub"), parts = [];
+    var flowing = c.rate_lines_s > 0 || (snap.source.kind === "file" && snap.source.status === "finished");
+    if (a2 && typeof a2.z_g === "number") {
+      var mag = Math.hypot(a2.x_g, a2.y_g, a2.z_g), tilt = Math.acos(Math.max(-1, Math.min(1, a2.z_g / (mag || 1)))) * 180 / Math.PI;
+      board.setPose([a2.x_g, a2.y_g, a2.z_g], undefined, false);
+      parts.push("нахил плати " + num(tilt, 0) + "°");
+    }
+    if (g && typeof g.x_dps === "number") {
+      var b = snap.gyro_bias || [0, 0, 0];
+      parts.push("обертання " + num(Math.hypot(g.x_dps - b[0], g.y_dps - b[1], g.z_dps - b[2]), 0) + " °/с");
+    }
+    var moving = ac && ac.moving;
+    if (!snap.counters.lines) { stateEl.textContent = "Чекаю дані з плати…"; stateEl.className = "state"; }
+    else if (!flowing) { stateEl.textContent = "Дані не надходять"; stateEl.className = "state"; parts.unshift("останній стан: " + (moving ? "рух" : "спокій")); }
+    else if (moving) { stateEl.textContent = "Рухається"; stateEl.className = "state moving"; if (ac.avg_dev_g != null) parts.unshift("відхилення прискорення " + num(ac.avg_dev_g, 3) + " g"); }
+    else {
+      stateEl.textContent = snap.phase === "stopped" ? "Зупинилась після руху" : snap.phase === "waiting" ? "Стоїть, чекає першого руху" : "Стоїть";
+      stateEl.className = "state still"; if (ac && ac.avg_dev_g != null) parts.unshift("відхилення прискорення " + num(ac.avg_dev_g, 3) + " g");
+    }
+    sub.textContent = parts.join(" · ");
+    var leds = snap.phase === "moving" ? [false, true, false] : snap.phase === "stopped" ? [false, false, true] : [true, false, false];
+    if (moving) leds = [false, true, false];
+    board.setLeds(leds);
+    $("now-leds").textContent = "Світлодіоди на моделі показують етап так само, як на платі: 1 — чекає першого руху, 2 — рух, 3 — після зупинки.";
+
+    var gp = snap.gps_row_last, good = snap.gps_last_good, last = snap.gps_last, f = $("now-facts");
+    var items = [];
+    if (!gp) items.push(fact("GPS", "Даних ще нема", "модуль мовчить або запис без --gps", "warn"));
+    else if (!gp.fix) items.push(fact("GPS", "Шукає супутники", "бачить " + (gp.sats == null ? 0 : gp.sats) + "; для позиції треба ≥ 4, для точної ≥ 6 під відкритим небом", "warn"));
+    else if (last && last.suspicious) items.push(fact("GPS", "Підозріла позиція", last.reasons.map(function (r) { return REASONS[r] || r; }).join("; "), "bad"));
+    else {
+      var weak = (last.sats || 0) < GOOD_SATS || (last.hdop != null && last.hdop > GOOD_HDOP);
+      items.push(fact("GPS", weak ? "Слабкий сигнал" : "Є позиція", (last.sats == null ? "?" : last.sats) + " супутн. · hdop " + num(last.hdop, 1) + " (" + hdopWord(last.hdop) + ")" +
+        (last.speed_knots != null ? " · " + num(last.speed_knots * KNOT, 1) + " м/с" : "") +
+        (weak ? ". Менше " + GOOD_SATS + " супутників: позиція й швидкість можуть «стрибати», навіть коли плата стоїть" : ""), weak ? "warn" : "ok"));
+    }
+    var evTxt = Object.keys(c.events).map(function (k) { return (U.EVENT_NAMES[k] || k) + " " + c.events[k]; }).join(", ");
+    items.push(fact("Події", String(c.events_total), evTxt || "ще не було"));
+    items.push(c.rate_lines_s > 40 ? fact("Запис", "Читаю історію…", "дашборд наздоганяє лог з плати") :
+      fact("Запис", num(c.rate_lines_s, 1) + " рядків/с", num(c.bytes / 1048576, 2) + " МБ прочитано"));
+    if (g && g.temp_c != null) items.push(fact("Температура датчика", num(g.temp_c, 1) + " °C", "MPU6050"));
+    items.push(fact("Лог", c.lines + " рядків", c.bad_lines ? "пошкоджених: " + c.bad_lines : "пошкоджених нема"));
+    clear(f); items.forEach(function (i) { f.appendChild(i); });
+
+    var feed = $("now-feed"); clear(feed);
+    snap.events.slice(-6).reverse().forEach(function (e) {
+      feed.appendChild(h("li", {}, h("span", { "class": "ev-dot", style: "background:" + (U.EVENT_COLORS[e.event] || "#8a95a5") }),
+        h("span", { text: (U.EVENT_NAMES[e.event] || e.event) + (e.magnitude_g != null ? ", " + num(e.magnitude_g, 1) + " g" : "") }),
+        h("span", { "class": "when", text: clock(e.t_ms) })));
+    });
+    if (!snap.events.length) feed.appendChild(h("li", {}, h("span"), h("span", { "class": "note", text: "Подій ще нема." }), h("span")));
+  }
+
+  function pollSeries() {
+    if (tab !== "now") return Promise.resolve();
+    return getJSON("/api/series?tail=300").then(function (s) {
+      var pts = s.accel.filter(function (a) { return a.avg_dev_g != null; }).map(function (a) { return [(a.t_ms - s.accel[s.accel.length - 1].t_ms) / 1000, a.avg_dev_g]; });
+      U.lineChart($("now-chart"), [{ points: pts, color: "#d98a00", fill: true }], { yMin: 0, xFmt: function (v) { return num(Math.round(v / 60 * 10) / 10, 1) + " хв"; } });
+      $("now-chart-note").textContent = "Висота лінії — наскільки різко рухалась плата за секунду (g). Вище 0,03 g фільтр вважає, що почався рух.";
+    }).catch(function () {});
+  }
+
+  // ---------------------------------------------------------------------------------- події
+  function renderEvents() {
+    if (!snap) return;
+    var counts = snap.counters.events, chips = $("event-chips"); clear(chips);
+    [["all", "Усі " + snap.counters.events_total]].concat(Object.keys(counts).map(function (k) { return [k, (U.EVENT_NAMES[k] || k) + " " + counts[k]]; })).forEach(function (c) {
+      chips.appendChild(h("button", { type: "button", "class": "chip", "aria-pressed": eventFilter === c[0] ? "true" : "false", text: c[1], onclick: function () { eventFilter = c[0]; renderEvents(); } }));
+    });
+    var body = $("events-table").querySelector("tbody"); clear(body);
+    var rows = snap.events.filter(function (e) { return eventFilter === "all" || e.event === eventFilter; }).slice().reverse();
+    rows.slice(0, 200).forEach(function (e) {
+      var det = [];
+      if (e.duration_ms != null) det.push("тривало " + num(e.duration_ms / 1000, 1) + " с");
+      if (e.magnitude_g != null) det.push(num(e.magnitude_g, 2) + " g");
+      if (e.lat != null) det.push("є позиція GPS");
+      body.appendChild(h("tr", {}, h("td", { text: "№" + e.boot + " · " + clock(e.t_ms) }),
+        h("td", {}, h("span", { "class": "ev-dot", style: "background:" + (U.EVENT_COLORS[e.event] || "#8a95a5") }), " " + (U.EVENT_NAMES[e.event] || e.event)),
+        h("td", { text: det.join(" · ") || "—" })));
+    });
+    $("events-empty").hidden = rows.length > 0;
+  }
+
+  // ---------------------------------------------------------------------------------- карта
+  var COLOR_MOVING = "#d98a00", COLOR_STILL = "#2f6db5";
+  function initMap() {
+    if (map || typeof L === "undefined") {
+      if (typeof L === "undefined") { $("map").hidden = true; $("map-note").textContent = "Карта недоступна: бібліотека Leaflet не завантажилась (потрібен інтернет). Позиції дивись у таблиці."; }
+      return;
+    }
+    map = L.map("map").setView([50.45, 30.52], 5);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
+    layers.valid = L.layerGroup().addTo(map); layers.bad = L.layerGroup().addTo(map); layers.events = L.layerGroup().addTo(map);
+    ["map-moving", "map-events", "map-bad", "map-good"].forEach(function (id) { $(id).addEventListener("change", function () { pollMap(); }); });
+  }
+  function pollMap() {
+    if (tab !== "map") return Promise.resolve();
+    return getJSON("/api/series").then(function (s) { renderMap(s); }).catch(function () {});
+  }
+  function fmtLL(v) { return v == null ? "—" : v.toFixed(5); }
+  function renderMap(s) {
+    var gps = s.gps, bad = gps.filter(function (p) { return p.suspicious; });
+    var trusted = gps.filter(function (p) { return !p.suspicious; }), strict = $("map-good").checked;
+    // Точні: достатньо супутників і мале hdop. Холодний старт NEO-6M першими хвилинами «блукає» навіть з фіксацією.
+    var valid = strict ? trusted.filter(function (p) { return (p.sats || 0) >= GOOD_SATS && p.hdop != null && p.hdop <= GOOD_HDOP; }) : trusted;
+    var byMotion = $("map-moving").checked, note = $("map-note");
+    if (map) {
+      Object.keys(layers).forEach(function (k) { layers[k].clearLayers(); });
+      var run = [], key = null, prev = null;
+      var flush = function () { if (run.length > 1) L.polyline(run, { color: byMotion ? (key ? COLOR_MOVING : COLOR_STILL) : COLOR_STILL, weight: 3 }).addTo(layers.valid); run = []; };
+      valid.forEach(function (p) {
+        var k = p.moving === true, contiguous = prev && p.t_ms - prev.t_ms <= 10000;
+        if (!contiguous) flush(); else if (k !== key) { flush(); run = [[prev.lat, prev.lon]]; }
+        key = k; run.push([p.lat, p.lon]); prev = p;
+      });
+      flush();
+      if (valid.length) { var l = valid[valid.length - 1]; L.circleMarker([l.lat, l.lon], { radius: 6, color: "#121a27", fillColor: "#fff", fillOpacity: 1, weight: 3 }).bindTooltip("Остання позиція").addTo(layers.valid); }
+      if ($("map-events").checked && snap) snap.events.filter(function (e) { return e.lat != null && e.boot === s.boot; }).forEach(function (e) {
+        var c = U.EVENT_COLORS[e.event] || "#8a95a5";
+        L.circleMarker([e.lat, e.lon], { radius: 7, color: c, fillColor: c, fillOpacity: .85, weight: 2 })
+          .bindTooltip((U.EVENT_NAMES[e.event] || e.event) + " · " + clock(e.t_ms)).addTo(layers.events);
+      });
+      if ($("map-bad").checked) bad.forEach(function (p) {
+        L.circleMarker([p.lat, p.lon], { radius: 6, color: "#c8433a", fill: false, dashArray: "3 3", weight: 2 }).bindTooltip("Підозріла: " + p.reasons.map(function (r) { return REASONS[r] || r; }).join("; ")).addTo(layers.bad);
+      });
+      map.invalidateSize();
+      if (valid.length && !mapFitted) { map.fitBounds(L.latLngBounds(valid.map(function (p) { return [p.lat, p.lon]; })).pad(.3), { maxZoom: 18 }); mapFitted = true; }
+    }
+    note.textContent = !gps.length ? "Позицій з фіксацією ще нема." :
+      valid.length + " точок на карті" + (strict && trusted.length > valid.length ? " (ще " + (trusted.length - valid.length) + " неточних сховано прапорцем вище)" : "") + ". Помаранчева лінія: плата рухалась, синя: стояла" + (bad.length ? "; " + bad.length + " підозрілих (їх можна показати прапорцем вище)." : ".");
+    var body = $("gps-table").querySelector("tbody"); clear(body);
+    gps.slice(-8).reverse().forEach(function (p) {
+      body.appendChild(h("tr", { "class": p.suspicious ? "suspicious" : "" }, h("td", { text: "№" + p.boot + " · " + clock(p.t_ms) }), h("td", { text: fmtLL(p.lat) }), h("td", { text: fmtLL(p.lon) }),
+        h("td", { text: p.sats == null ? "—" : String(p.sats) }), h("td", { text: p.suspicious ? "підозріла: " + p.reasons.map(function (r) { return REASONS[r] || r; }).join("; ") : "ок" })));
+    });
+  }
+
+  // ---------------------------------------------------------------------------------- сирі дані
+  function pollRaw() {
+    if (tab !== "raw") return Promise.resolve();
+    return getJSON("/api/raw?limit=100&src=" + encodeURIComponent($("raw-src").value)).then(function (r) {
+      var body = $("raw-table").querySelector("tbody"); clear(body);
+      r.rows.forEach(function (row) {
+        body.appendChild(h("tr", {}, h("td", { text: row.t_ms != null ? num(row.t_ms / 1000, 2) : "" }), h("td", { text: row.src }), h("td", { "class": "mono", text: JSON.stringify(row) })));
+      });
+      $("raw-count").textContent = "Показано " + r.rows.length + " останніх рядків";
+    }).catch(function () {});
+  }
+  function renderCounters() {
+    if (!snap) return;
+    var c = snap.counters, f = $("raw-counters"); clear(f);
+    [["Рядків прийнято", c.lines], ["Пошкоджених", c.bad_lines], ["Дублів відкинуто", c.duplicates], ["Обсяг", num(c.bytes / 1048576, 2) + " МБ"],
+     ["Швидкість", num(c.rate_lines_s, 1) + " рядків/с"], ["GPS з позицією", c.gps_fix], ["GPS без позиції", c.gps_nofix], ["Запусків плати", c.boots]]
+      .forEach(function (x) { f.appendChild(fact(x[0], String(x[1]))); });
+  }
+
+  // ---------------------------------------------------------------------------------- керування
+  function confirmDialog(title, text, okLabel) {
+    return new Promise(function (resolve) {
+      var d = $("confirm"); $("confirm-title").textContent = title; $("confirm-text").textContent = text; $("confirm-ok").textContent = okLabel || "Підтвердити";
+      d.addEventListener("close", function once() { d.removeEventListener("close", once); resolve(d.returnValue === "ok"); });
+      if (d.showModal) d.showModal(); else resolve(window.confirm(text));
+    });
+  }
+  function ctl(action, args) {
+    var token = document.querySelector('meta[name="dash-token"]').content;
+    return fetch("/api/control/" + action, { method: "POST", cache: "no-store", headers: { "Content-Type": "application/json", "X-Dash-Token": token }, body: JSON.stringify(args || {}) })
+      .then(function (r) { return r.json().then(function (j) { j.status = r.status; return j; }); })
+      .catch(function () { return { ok: false, error: "Дашборд не відповідає." }; });
+  }
+  function say(id, ok, text) { var e = $(id); e.textContent = text; e.className = "result " + (ok ? "ok" : "bad"); }
+  function busy(btn, p) { btn.disabled = true; return p.then(function (r) { btn.disabled = false; return r; }); }
+
+  var Control = {
+    timer: null, leds: [false, false, false],
+    ready: false,
+    activate: function () {
+      if (!snap) return;
+      this.ready = true;
+      var on = snap && snap.control && snap.control.enabled;
+      $("control-off").hidden = !!on; $("control-body").hidden = !on;
+      if (!on) return;
+      this.status(); this.nets();
+      clearInterval(this.timer); this.timer = setInterval(function () { if (tab === "control" && !document.hidden) Control.status(); else if (tab !== "control") clearInterval(Control.timer); }, 15000);
+    },
+    status: function () {
+      getJSON("/api/control/status").then(function (s) {
+        var f = $("st-facts"); clear(f);
+        var up = s.uptime_s;
+        f.appendChild(fact("Wi-Fi", s.ssid || "не підключена", s.ssid ? (s.signal_dbm != null ? s.signal_dbm + " dBm · " : "") + (s.ip_wlan || "") : "", s.ssid ? "ok" : "bad"));
+        f.appendChild(fact("Ethernet", s.ip_eth || "кабель не підключено"));
+        f.appendChild(fact("Запис", s.logger === "running" ? "працює" : "зупинено", null, s.logger === "running" ? "ok" : "warn"));
+        f.appendChild(fact("Світлодіоди", s.leds === "manual" ? "ручний режим" : "автоматично", s.leds === "manual" ? "запис зупинено, повернеться сам" : null, s.leds === "manual" ? "warn" : ""));
+        f.appendChild(fact("Процесор", s.temp_c != null ? num(s.temp_c, 1) + " °C" : "—", s.kernel ? "ядро " + s.kernel : null));
+        f.appendChild(fact("Працює вже", up != null ? U.dur(up) : "—"));
+        f.appendChild(fact("Розділ даних", s.data_used_pct || "—", s.log_bytes != null ? "лог " + num(s.log_bytes / 1048576, 1) + " МБ" : null));
+      }).catch(function (e) { var f = $("st-facts"); clear(f); f.appendChild(fact("Стан плати", "недоступний", e.message, "bad")); });
+    },
+    nets: function () {
+      ctl("wifi_list").then(function (r) {
+        var ul = $("nets"); clear(ul);
+        if (!r.ok) { ul.appendChild(h("li", {}, h("span", { "class": "name", text: r.error || "Не вдалося прочитати список." }))); return; }
+        r.networks.forEach(function (n) {
+          ul.appendChild(h("li", {}, h("span", { "class": "name", text: n.ssid }), h("span", { "class": "tag" + (n.current ? " cur" : ""), text: (n.current ? "підключена зараз · " : "") + (n.secured ? "з паролем" : "відкрита") }),
+            h("button", { type: "button", "class": "btn ghost", text: "Видалити", onclick: function () { Control.removeNet(n); } })));
+        });
+      });
+    },
+    removeNet: function (n) {
+      confirmDialog("Видалити мережу?", "«" + n.ssid + "» зникне зі списку плати" + (n.current ? ". Це мережа, до якої плата підключена зараз." : "."), "Видалити").then(function (ok) {
+        if (!ok) return;
+        ctl("wifi_remove", { ssid: n.ssid, force_current: !!n.current }).then(function (r) { say("wifi-result", r.ok, r.ok ? "Мережу видалено." : r.error); Control.nets(); });
+      });
+    }
+  };
+
+  function bindControl() {
+    $("st-refresh").addEventListener("click", function () { Control.status(); Control.nets(); });
+    $("wifi-scan").addEventListener("click", function () {
+      var b = $("wifi-scan"); b.textContent = "Шукаю…";
+      busy(b, ctl("wifi_scan")).then(function (r) {
+        b.textContent = "Знайти мережі навколо";
+        if (!r.ok) return say("wifi-result", false, r.error);
+        var dl = $("wifi-scan-list"); clear(dl);
+        r.found.forEach(function (n) { dl.appendChild(h("option", { value: n.ssid, label: n.signal_dbm + " dBm · " + (n.freq_mhz > 3000 ? "5 ГГц" : "2,4 ГГц") + (n.secured ? "" : " · відкрита") })); });
+        say("wifi-result", true, "Знайдено мереж: " + r.found.length + ". Почни вводити назву або відкрий список у полі «Мережа». Плата без 5 ГГц може не бачити частину з них.");
+      });
+    });
+    $("wifi-form").addEventListener("submit", function (ev) {
+      ev.preventDefault();
+      var ssid = $("wifi-ssid").value, psk = $("wifi-psk").value, btn = ev.submitter;
+      var send = function (force) {
+        busy(btn, ctl("wifi_add", { ssid: ssid, psk: psk, force_current: force })).then(function (r) {
+          if (r.code === "current") return confirmDialog("Змінити поточну мережу?", r.error, "Змінити").then(function (ok) { if (ok) send(true); });
+          say("wifi-result", r.ok, r.ok ? (r.updated ? "Пароль оновлено." : "Мережу збережено.") + " Щоб плата зайшла в неї, натисни «Підключитись зараз» або перезавантаж плату." : r.error);
+          if (r.ok) { $("wifi-psk").value = ""; Control.nets(); }
+        });
+      };
+      send(false);
+    });
+    $("wifi-apply").addEventListener("click", function () {
+      confirmDialog("Перезапустити Wi-Fi на платі?", "Зв'язок із платою зникне на 10–30 с. Якщо жодна збережена мережа не працює, плата лишиться без Wi-Fi (тоді допоможе кабель Ethernet або консоль).", "Перезапустити").then(function (ok) {
+        if (ok) busy($("wifi-apply"), ctl("wifi_apply")).then(function (r) { say("wifi-result", r.ok, r.ok ? r.note : r.error); });
+      });
+    });
+    var row = $("led-row");
+    [["Етап 1: чекає", "#5ab0ff"], ["Етап 2: рух", "#ffb02e"], ["Етап 3: зупинка", "#3ddc97"]].forEach(function (l, i) {
+      var cb = h("input", { type: "checkbox", id: "led-" + i, onchange: function () { Control.leds[i] = cb.checked; } });
+      row.appendChild(h("label", { "class": "led-toggle", style: "--c:" + l[1] }, cb, h("span", { "class": "bulb" }), h("span", { text: l[0] })));
+    });
+    $("led-apply").addEventListener("click", function () {
+      busy($("led-apply"), ctl("led_set", { levels: { 1: Control.leds[0], 2: Control.leds[1], 3: Control.leds[2] } })).then(function (r) { say("led-result", r.ok, r.ok ? r.note : r.error); Control.status(); });
+    });
+    $("led-auto").addEventListener("click", function () {
+      busy($("led-auto"), ctl("led_auto")).then(function (r) {
+        say("led-result", r.ok, r.ok ? "Автоматичний режим повернуто, запис іде." : r.error);
+        [0, 1, 2].forEach(function (i) { $("led-" + i).checked = false; Control.leds[i] = false; }); Control.status();
+      });
+    });
+    $("logger-restart").addEventListener("click", function () {
+      confirmDialog("Перезапустити запис і датчики?", "Запис на кілька секунд зупиниться, датчики знайдуться заново, у лозі почнеться новий запуск.", "Перезапустити").then(function (ok) {
+        if (ok) busy($("logger-restart"), ctl("logger_restart")).then(function (r) { say("svc-result", r.ok, r.ok ? r.note : r.error); });
+      });
+    });
+    $("reboot").addEventListener("click", function () {
+      confirmDialog("Перезавантажити плату?", "Плата вимкнеться й завантажиться знову (близько хвилини), дашборд перепідключиться сам. Незбережених даних нема: лог пишеться на карту.", "Перезавантажити").then(function (ok) {
+        if (ok) busy($("reboot"), ctl("reboot")).then(function (r) { say("svc-result", r.ok, r.ok ? r.note : r.error); });
+      });
+    });
+  }
+
+  // ---------------------------------------------------------------------------------- цикл опитування
+  function renderState() { if (tab === "control" && snap && !Control.ready) Control.activate(); renderConn(); renderNow(); if (tab === "events") renderEvents(); if (tab === "raw") renderCounters(); }
+  var busyPoll = false, tick = 0;
+  function poll() {
+    if (busyPoll || document.hidden) return;
+    busyPoll = true; tick++;
+    getJSON("/api/state").then(function (s) { snap = s; }).catch(function () { snap = null; }).then(function () {
+      busyPoll = false; renderState();
+      if (snap) {
+        if (tick % 4 === 0) { pollSeries(); pollMap(); }
+        if (tick % 5 === 0 && tab === "motion") window.MotionView.refresh();
+        if (tab === "raw" && $("raw-live").checked) pollRaw();
+      }
+    });
+  }
+
+  buildNav();
+  board = window.Board3D.create($("board-live"));
+  window.MotionView.init();
+  bindControl();
+  $("raw-src").addEventListener("change", pollRaw);
+  window.addEventListener("hashchange", function () { show(location.hash.slice(1)); });
+  show(location.hash.slice(1) || "now");
+  poll(); setInterval(poll, 1000);
+})();

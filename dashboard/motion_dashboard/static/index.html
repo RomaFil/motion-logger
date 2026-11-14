@@ -3,53 +3,200 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Motion Logger — дашборд</title>
+  <meta name="dash-token" content="__DASH_TOKEN__">
+  <title>Motion Logger</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-  <header class="top">
-    <h1>Motion Logger</h1>
-    <div class="status" id="status" role="status"><span class="dot" id="status-dot"></span><span id="status-text">Завантаження…</span></div>
-  </header>
+<div class="shell">
+  <nav class="rail" aria-label="Розділи">
+    <div class="brand">Motion Logger</div>
+    <div class="conn" id="conn" role="status"><span class="dot" id="conn-dot"></span><span id="conn-text">Підключення…</span></div>
+    <ul class="nav" id="nav"></ul>
+    <p class="rail-foot" id="rail-foot"></p>
+  </nav>
 
-  <main>
-    <section class="tiles" id="tiles" aria-label="Лічильники"></section>
+  <main id="main">
+    <!-- Зараз -->
+    <section class="view" id="view-now" aria-labelledby="h-now">
+      <h1 id="h-now" class="sr-only">Зараз</h1>
+      <div class="stage">
+        <canvas id="board-live" aria-label="3D-модель плати, нахил за акселерометром"></canvas>
+        <div class="stage-text">
+          <p class="state" id="now-state">Чекаю дані…</p>
+          <p class="state-sub" id="now-sub"></p>
+          <p class="leds-legend" id="now-leds"></p>
+        </div>
+        <p class="stage-hint">Модель нахиляється за акселерометром. Перетягни, щоб подивитись з іншого боку; двічі клацни — повернути вигляд.</p>
+      </div>
+      <dl class="facts" id="now-facts"></dl>
+      <div class="cols">
+        <section>
+          <h2>Рух за останні хвилини</h2>
+          <svg id="now-chart" class="chart" viewBox="0 0 640 180" role="img" aria-label="Відхилення прискорення за останні хвилини"></svg>
+          <p class="note" id="now-chart-note"></p>
+        </section>
+        <section>
+          <h2>Останні події</h2>
+          <ul class="feed" id="now-feed"></ul>
+        </section>
+      </div>
+    </section>
 
-    <section class="card" id="map-card">
-      <h2>GPS-трек</h2>
+    <!-- Рух -->
+    <section class="view" id="view-motion" aria-labelledby="h-motion" hidden>
+      <h1 id="h-motion">Рух за датчиками</h1>
+      <p class="lead">Лише акселерометр і гіроскоп, без GPS: що плата «відчула», коли її носили.</p>
+      <div class="motion-grid">
+        <div class="sessions">
+          <h2>Сеанси руху</h2>
+          <ul id="sessions" class="session-list"></ul>
+          <p class="note" id="sessions-empty" hidden>Рух ще не було: потряси плату або пройдись із нею.</p>
+        </div>
+        <div class="session-detail" id="session-detail" hidden>
+          <div class="summary" id="summary"></div>
+          <div class="replay">
+            <div class="replay-stage"><canvas id="board-replay" aria-label="3D-повтор руху плати"></canvas></div>
+            <div class="replay-controls">
+              <button type="button" id="play" class="btn">Грати</button>
+              <label class="speed">Швидкість повтору
+                <select id="play-speed"><option value="1">1×</option><option value="4" selected>4×</option><option value="12">12×</option></select>
+              </label>
+              <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Момент сеансу">
+              <output id="scrub-out">0 с</output>
+            </div>
+          </div>
+          <div class="charts">
+            <figure><figcaption>Інтенсивність руху, g</figcaption><svg id="c-dev" class="chart" viewBox="0 0 640 150"></svg></figure>
+            <figure><figcaption>Швидкість обертання навколо вертикалі, °/с</figcaption><svg id="c-rate" class="chart" viewBox="0 0 640 150"></svg></figure>
+            <figure><figcaption>Накопичений поворот, обертів</figcaption><svg id="c-yaw" class="chart" viewBox="0 0 640 150"></svg></figure>
+          </div>
+          <div class="path-block">
+            <div>
+              <h2>Шлях за датчиками</h2>
+              <canvas id="path" class="path" aria-label="Реконструкція шляху за гіроскопом"></canvas>
+              <label class="speed">Припущена швидкість ходьби, м/с
+                <input type="number" id="speed-in" min="0.2" max="3" step="0.1" value="1.0">
+              </label>
+            </div>
+            <p class="note" id="path-note"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Карта -->
+    <section class="view" id="view-map" aria-labelledby="h-map" hidden>
+      <h1 id="h-map">Карта GPS</h1>
+      <div class="toolbar">
+        <label><input type="checkbox" id="map-moving" checked> Колір за рухом</label>
+        <label><input type="checkbox" id="map-events" checked> Події на карті</label>
+        <label><input type="checkbox" id="map-good" checked> Лише точні позиції (≥ 6 супутників, hdop ≤ 3)</label>
+        <label><input type="checkbox" id="map-bad"> Показати підозрілі точки</label>
+      </div>
       <div id="map" aria-label="Карта з позиціями GPS"></div>
       <p class="note" id="map-note"></p>
-      <div class="table-wrap">
-        <table id="gps-table">
-          <thead><tr><th>Час, запуск</th><th>Широта</th><th>Довгота</th><th>Супутн.</th><th>Статус</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
+      <details class="raw-details"><summary>Таблиця позицій</summary>
+        <div class="table-wrap"><table id="gps-table"><thead><tr><th>Час, запуск</th><th>Широта</th><th>Довгота</th><th>Супутн.</th><th>Статус</th></tr></thead><tbody></tbody></table></div>
+      </details>
     </section>
 
-    <section class="card" id="chart-card">
-      <h2>Рух: відхилення прискорення</h2>
-      <svg id="chart" viewBox="0 0 600 240" role="img" aria-label="Графік відхилення прискорення за секундами"></svg>
-      <p class="note" id="chart-note"></p>
-      <p class="note" id="sensors-note"></p>
-    </section>
-
-    <section class="card wide" id="events-card">
-      <h2>Останні події</h2>
-      <div class="table-wrap">
-        <table id="events-table">
-          <thead><tr><th>Час, запуск</th><th>Подія</th><th>Деталі</th></tr></thead>
-          <tbody></tbody>
-        </table>
-      </div>
+    <!-- Події -->
+    <section class="view" id="view-events" aria-labelledby="h-events" hidden>
+      <h1 id="h-events">Події</h1>
+      <div class="chips" id="event-chips" role="group" aria-label="Фільтр подій"></div>
+      <div class="table-wrap"><table id="events-table"><thead><tr><th>Час, запуск</th><th>Подія</th><th>Деталі</th></tr></thead><tbody></tbody></table></div>
       <p class="note" id="events-empty" hidden>Подій ще нема.</p>
     </section>
-  </main>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-  <script src="/static/app.js"></script>
+    <!-- Керування -->
+    <section class="view" id="view-control" aria-labelledby="h-control" hidden>
+      <h1 id="h-control">Керування платою</h1>
+      <p class="banner" id="control-off" hidden>Керування вимкнене: дашборд запущено з файлу або з параметром --no-control. Для керування запусти його з --ssh.</p>
+      <div id="control-body">
+        <section class="block">
+          <div class="block-head"><h2>Стан плати</h2><button type="button" class="btn ghost" id="st-refresh">Оновити</button></div>
+          <dl class="facts" id="st-facts"></dl>
+        </section>
+
+        <section class="block">
+          <h2>Wi-Fi</h2>
+          <p class="note">Плата зберігає до чотирьох мереж у файлі wifi.txt на карті й сама обирає ту, що в ефірі. Перед кожною зміною стара копія лягає в /data/wifi.txt.bak.</p>
+          <ul class="nets" id="nets"></ul>
+          <form id="wifi-form" class="form" autocomplete="off">
+            <div class="row">
+              <label>Мережа
+                <input id="wifi-ssid" list="wifi-scan-list" maxlength="32" required placeholder="Назва мережі (SSID)">
+                <datalist id="wifi-scan-list"></datalist>
+              </label>
+              <button type="button" class="btn ghost" id="wifi-scan">Знайти мережі навколо</button>
+            </div>
+            <label>Пароль
+              <input id="wifi-psk" type="password" maxlength="63" autocomplete="new-password" placeholder="8–63 символи; порожній = відкрита мережа">
+            </label>
+            <div class="row">
+              <button type="submit" class="btn primary">Зберегти мережу</button>
+              <button type="button" class="btn" id="wifi-apply">Підключитись зараз</button>
+            </div>
+            <p class="note">«Зберегти» лише записує мережу. «Підключитись зараз» перезапускає Wi-Fi на платі: зв'язок зникне на 10–30 с, і плата зайде в найкращу мережу з наявних. Пароль іде на плату через SSH і не потрапляє в журнали дашборда.</p>
+          </form>
+          <p class="result" id="wifi-result" role="status"></p>
+        </section>
+
+        <section class="block">
+          <h2>Світлодіоди</h2>
+          <p class="note">Світлодіоди тримає програма запису. У ручному режимі запис зупиняється; автоматичний режим повертається сам не пізніше ніж за 10 хв.</p>
+          <div class="led-row" id="led-row"></div>
+          <div class="row">
+            <button type="button" class="btn primary" id="led-apply">Увімкнути вибране</button>
+            <button type="button" class="btn" id="led-auto">Повернути автоматичний режим</button>
+          </div>
+          <p class="result" id="led-result" role="status"></p>
+        </section>
+
+        <section class="block">
+          <h2>Запис і датчики</h2>
+          <div class="row">
+            <button type="button" class="btn" id="logger-restart">Перезапустити запис і датчики</button>
+            <button type="button" class="btn danger" id="reboot">Перезавантажити плату</button>
+          </div>
+          <p class="note">Перезапуск заново знаходить MPU6050, ADXL345 і GPS та починає новий запуск у лозі (старі дані лишаються). Перезавантаження займає близько хвилини.</p>
+          <p class="result" id="svc-result" role="status"></p>
+        </section>
+      </div>
+    </section>
+
+    <!-- Сирі дані -->
+    <section class="view" id="view-raw" aria-labelledby="h-raw" hidden>
+      <h1 id="h-raw">Сирі дані</h1>
+      <div class="toolbar">
+        <label>Тип рядків
+          <select id="raw-src"><option value="all">усі</option><option>accel</option><option>accel2</option><option>gyro</option><option>gps</option><option>log</option></select>
+        </label>
+        <label><input type="checkbox" id="raw-live" checked> Оновлювати наживо</label>
+        <span class="note" id="raw-count"></span>
+      </div>
+      <div class="table-wrap"><table id="raw-table"><thead><tr><th>t, с</th><th>Тип</th><th>Рядок JSON</th></tr></thead><tbody></tbody></table></div>
+      <h2>Лічильники</h2>
+      <dl class="facts" id="raw-counters"></dl>
+    </section>
+  </main>
+</div>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title">Підтвердити дію</h2>
+    <p id="confirm-text"></p>
+    <div class="row end"><button value="cancel" class="btn">Скасувати</button><button value="ok" class="btn danger" id="confirm-ok">Підтвердити</button></div>
+  </form>
+</dialog>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script src="/static/board3d.js"></script>
+<script src="/static/views.js"></script>
+<script src="/static/app.js"></script>
 </body>
 </html>
