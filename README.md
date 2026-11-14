@@ -231,7 +231,7 @@ SW1 і SW2 спад при натисканні, зростання при ві�
 джерел (кроки 5.2, 5.5, 5.6, тег `m6`), події руху з гістерезисом на записі «стою, іду, стою» (крок 5.3), кнопка
 паузи й світлодіоди етапів (крок 5.4), U-Boot між прошивкою й ядром (крок 4.7), банер U-Boot на консолі JST
 (05.11.2026, образ `3ed1ef6`). Документація в `docs/`:
-`design-doc.md`, , `dts-overlay.md`, `uboot.md`, `wifi.md`, `flash.md`, `test-protocol-2026-11-01.md`, `questions.md`.
+`design-doc.md`, `dts-overlay.md`, `uboot.md`, `wifi.md`, `wireguard.md`, `flash.md`, `test-protocol-2026-11-01.md`, `questions.md`.
 Гілка `claude/zealous-noether-yfvwss` зливає `feature/uboot-wifi`, `feature/telemetry` і `feature/ui-gpio` і додає
 розділ `/data` з ротацією й `fdatasync` логу, наглядача в `S99motion_logger`, watchdog, NTP, SSH-ключі з розділу
 boot, стійкість до збоїв датчика й GPS-порту, рядок відкриття логу, `--iio` за іменем. На платі (05.11.2026, образ
