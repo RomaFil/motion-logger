@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Motion Logger — дашборд</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Motion Logger</h1>
+    <div class="status" id="status" role="status"><span class="dot" id="status-dot"></span><span id="status-text">Завантаження…</span></div>
+  </header>
+
+  <main>
+    <section class="tiles" id="tiles" aria-label="Лічильники"></section>
+
+    <section class="card" id="map-card">
+      <h2>GPS-трек</h2>
+      <div id="map" aria-label="Карта з позиціями GPS"></div>
+      <p class="note" id="map-note"></p>
+      <div class="table-wrap">
+        <table id="gps-table">
+          <thead><tr><th>Час, запуск</th><th>Широта</th><th>Довгота</th><th>Супутн.</th><th>Статус</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card" id="chart-card">
+      <h2>Рух: відхилення прискорення</h2>
+      <svg id="chart" viewBox="0 0 600 240" role="img" aria-label="Графік відхилення прискорення за секундами"></svg>
+      <p class="note" id="chart-note"></p>
+      <p class="note" id="sensors-note"></p>
+    </section>
+
+    <section class="card wide" id="events-card">
+      <h2>Останні події</h2>
+      <div class="table-wrap">
+        <table id="events-table">
+          <thead><tr><th>Час, запуск</th><th>Подія</th><th>Деталі</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="note" id="events-empty" hidden>Подій ще нема.</p>
+    </section>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

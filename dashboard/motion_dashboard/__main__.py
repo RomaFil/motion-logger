@@ -1,0 +1,61 @@
+"""Запуск: python -m motion_dashboard --file motion.jsonl | --ssh root@<IP плати>"""
+
+import argparse
+import sys
+
+from .server import make_server
+from .sources import CommandSource, DEFAULT_REMOTE_LOG, FileSource, ssh_command
+from .store import Store
+
+
+def parse_region(text):
+    parts = [float(x) for x in text.split(",")]
+    if len(parts) != 4 or parts[0] >= parts[1] or parts[2] >= parts[3]:
+        raise argparse.ArgumentTypeError("формат: lat_min,lat_max,lon_min,lon_max")
+    return tuple(parts)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(
+        prog="motion_dashboard",
+        description="Дашборд подій Motion Logger на ноутбуці: лог з файлу або наживо з Pi по SSH.")
+    src = ap.add_mutually_exclusive_group(required=True)
+    src.add_argument("--file", help="JSON Lines лог (наприклад, скопійований з Pi через scp)")
+    src.add_argument("--ssh", metavar="КОРИСТУВАЧ@АДРЕСА",
+                     help="читати лог наживо з Pi: ssh ... tail -F (пароль чи ключ запитує сам ssh)")
+    ap.add_argument("--no-follow", action="store_true", help="з --file: прочитати один раз і не дочитувати")
+    ap.add_argument("--remote-log", default=DEFAULT_REMOTE_LOG, help="шлях до лога на Pi (за замовчуванням %(default)s)")
+    ap.add_argument("--remote-cmd", help="повна команда на Pi замість tail -n 1000 -F <remote-log>")
+    ap.add_argument("--ssh-arg", action="append", default=[], metavar="АРГ",
+                    help="додатковий аргумент для ssh, можна повторювати (наприклад -i, ключ)")
+    ap.add_argument("--host", default="127.0.0.1", help="адреса, на якій слухає дашборд (%(default)s)")
+    ap.add_argument("--port", type=int, default=8765, help="порт дашборда (%(default)s)")
+    ap.add_argument("--region", type=parse_region, metavar="LAT_MIN,LAT_MAX,LON_MIN,LON_MAX",
+                    help="де позиція вважається достовірною (за замовчуванням Україна)")
+    args = ap.parse_args(argv)
+
+    store = Store(region=args.region)
+    if args.file:
+        source = FileSource(args.file, store, follow=not args.no_follow)
+    else:
+        remote_cmd = args.remote_cmd or ("tail -n 1000 -F " + args.remote_log)
+        source = CommandSource(ssh_command(args.ssh, remote_cmd, args.ssh_arg), store,
+                               kind="ssh", detail=args.ssh + ":" + args.remote_log)
+    source.start()
+
+    server = make_server(store, args.host, args.port)
+    print("Дашборд: http://%s:%d/  (Ctrl+C щоб зупинити)" % (args.host, args.port), flush=True)
+    if args.host not in ("127.0.0.1", "localhost", "::1"):
+        print("Увага: сторінка без пароля, слухає не лише цей комп'ютер.", file=sys.stderr)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        source.stop()
+        server.server_close()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
