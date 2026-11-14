@@ -195,6 +195,14 @@
         </section>
 
         <section class="block">
+          <h2>Тунель до сервера (WireGuard)</h2>
+          <dl class="facts" id="wg-facts"></dl>
+          <div class="row"><button type="button" class="btn" id="wg-restart">Перезапустити тунель</button></div>
+          <p class="note">Закритий канал плати до VPS (підмережа 10.0.0.0/24): коли є інтернет, плату видно по SSH з будь-якої мережі, де є WireGuard (<code>--ssh root@адреса-в-тунелі</code>). Без інтернету плата пише лог і керує світлодіодами як завжди: тунель їм не потрібен.</p>
+          <p class="result" id="wg-result" role="status"></p>
+        </section>
+
+        <section class="block">
           <h2>Запис і датчики</h2>
           <div class="row">
             <button type="button" class="btn" id="logger-restart">Перезапустити запис і датчики</button>

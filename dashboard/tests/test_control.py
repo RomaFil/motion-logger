@@ -6,7 +6,8 @@ from motion_dashboard.control import Control, ControlError
 WIFI_TXT = "# мережі\nCOUNTRY=UA\nSSID=Home\nPSK=homepass1\nSSID2=Phone\nPSK2=phonepass\n"
 STATUS_OUT = ("uptime_s=8771.34\ntemp_c=40.8\nssid=Home\nsignal_dbm=-72\nip_wlan=192.168.0.240\nip_eth=\n"
               "logger=running\nleds=auto\ndata_used_pct=1%\nlog_bytes=2479077\nkernel=6.12.61-v8-16k\n"
-              "opts=--iio @mpu6050 --log /data/motion.jsonl --log-max-mb 50 --log-keep 10 --ui-gpio gpiochip0\nlog_total_bytes=5013333\n")
+              "opts=--iio @mpu6050 --log /data/motion.jsonl --log-max-mb 50 --log-keep 10 --ui-gpio gpiochip0\nlog_total_bytes=5013333\n"
+              "pi_unix=1790000000\nwg=up\nwg_ip=10.0.0.5/24\nwg_handshake=1789999940\nwg_transfer=2048 4096\nwg_pubkey=BOARDPUB=\n")
 SCAN_OUT = ("bssid / frequency / signal level / flags / ssid\n"
             "b8:fb\t2437\t-70\t[WPA2-PSK-CCMP][ESS]\tHome\n"
             "fa:32\t2437\t-75\t[WPA2-PSK-CCMP][ESS]\tHome\n"
@@ -204,6 +205,26 @@ class ControlTests(unittest.TestCase):
             Control(board).run("log_limit", {"max_mb": 12, "keep": 3})
         self.assertEqual(cm.exception.status, 409)
         self.assertFalse(any("S99motion_logger restart" in c for c, _ in board.calls))
+
+    def test_status_reports_tunnel(self):
+        st = Control(FakeBoard()).status()
+        self.assertEqual((st["wg_state"], st["wg_ip"], st["wg_handshake_age_s"]), ("up", "10.0.0.5/24", 60))
+        self.assertEqual((st["wg_rx"], st["wg_tx"], st["wg_pubkey"]), (2048, 4096, "BOARDPUB="))
+
+    def test_tunnel_states_without_handshake_or_in_old_image(self):
+        base = STATUS_OUT.replace("wg=up", "wg=up").replace("wg_handshake=1789999940", "wg_handshake=0")
+        self.assertIsNone(Control(FakeBoard(status=base)).status()["wg_handshake_age_s"])
+        absent = STATUS_OUT.replace("wg=up", "wg=absent")
+        st = Control(FakeBoard(status=absent)).status()
+        self.assertEqual(st["wg_state"], "absent")
+        with self.assertRaises(ControlError) as cm:
+            Control(FakeBoard(status=absent)).run("wg_restart", {})
+        self.assertEqual(cm.exception.code, "absent")
+
+    def test_tunnel_restart(self):
+        board = FakeBoard()
+        self.assertTrue(Control(board).run("wg_restart", {})["started"])
+        self.assertTrue(any("S42wireguard restart" in c for c, _ in board.calls))
 
     def test_unknown_action_is_rejected(self):
         with self.assertRaises(ControlError) as cm:

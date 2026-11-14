@@ -314,7 +314,19 @@
         f.appendChild(fact("Працює вже", up != null ? U.dur(up) : "—"));
         f.appendChild(fact("Розділ даних", s.data_used_pct || "—", s.log_total_bytes != null ? "усі файли лога " + num(s.log_total_bytes / 1048576, 1) + " МБ" : (s.log_bytes != null ? "лог " + num(s.log_bytes / 1048576, 1) + " МБ" : null)));
         Control.logStatus(s);
+        Control.wgStatus(s);
       }).catch(function (e) { var f = $("st-facts"); clear(f); f.appendChild(fact("Стан плати", "недоступний", e.message, "bad")); });
+    },
+    wgStatus: function (s) {
+      var f = $("wg-facts"); clear(f);
+      var age = s.wg_handshake_age_s;
+      if (s.wg_state === "up" && age != null && age <= 180) f.appendChild(fact("Тунель", "Працює", "handshake " + U.dur(age) + " тому", "ok"));
+      else if (s.wg_state === "up") f.appendChild(fact("Тунель", "Піднятий, зв'язку з сервером нема", age != null ? "останній handshake " + U.dur(age) + " тому" : "handshake ще не було: нема інтернету чи не синхронізований годинник плати", "warn"));
+      else if (s.wg_state === "down") f.appendChild(fact("Тунель", "Вимкнений", "є в образі, але не налаштований (нема /boot/wireguard.txt) або не стартував", "warn"));
+      else f.appendChild(fact("Тунель", "Нема в цьому образі", "потрібен образ із S42wireguard", ""));
+      if (s.wg_ip) f.appendChild(fact("Адреса в тунелі", s.wg_ip));
+      if (s.wg_rx != null) f.appendChild(fact("Трафік тунелю", num((s.wg_rx + s.wg_tx) / 1024, 1) + " КБ", "отримано " + num(s.wg_rx / 1024, 1) + ", надіслано " + num(s.wg_tx / 1024, 1)));
+      if (s.wg_pubkey) f.appendChild(fact("Публічний ключ плати", s.wg_pubkey));
     },
     logStatus: function (s) {
       var n = $("log-now");
@@ -395,6 +407,9 @@
         say("led-result", r.ok, r.ok ? "Автоматичний режим повернуто, запис іде." : r.error);
         [0, 1, 2].forEach(function (i) { $("led-" + i).checked = false; Control.leds[i] = false; }); Control.status();
       });
+    });
+    $("wg-restart").addEventListener("click", function () {
+      busy($("wg-restart"), ctl("wg_restart")).then(function (r) { say("wg-result", r.ok, r.ok ? r.note : r.error); setTimeout(function () { Control.status(); }, 8000); });
     });
     $("logger-restart").addEventListener("click", function () {
       confirmDialog("Перезапустити запис і датчики?", "Запис на кілька секунд зупиниться, датчики знайдуться заново, у лозі почнеться новий запуск.", "Перезапустити").then(function (ok) {

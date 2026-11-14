@@ -156,6 +156,14 @@ if [ -n "$(pidof gpioset)" ]; then echo "leds=manual"; else echo "leds=auto"; fi
 echo "data_used_pct=$(df -k /data 2>/dev/null | awk 'NR==2{print $5}')"
 echo "log_bytes=$(ls -l /data/motion.jsonl 2>/dev/null | awk '{print $5}')"
 echo "kernel=$(uname -r)"
+echo "pi_unix=$(date +%s)"
+if ip link show wg0 >/dev/null 2>&1; then
+  echo "wg=up"
+  echo "wg_ip=$(ip -4 addr show wg0 2>/dev/null | sed -n 's/^ *inet \([0-9.\/]*\).*/\1/p' | head -n 1)"
+  echo "wg_handshake=$(wg show wg0 latest-handshakes 2>/dev/null | awk '{print $2; exit}')"
+  echo "wg_transfer=$(wg show wg0 transfer 2>/dev/null | awk '{print $2 " " $3; exit}')"
+elif [ -x /etc/init.d/S42wireguard ]; then echo "wg=down"; else echo "wg=absent"; fi
+echo "wg_pubkey=$(sed -n 's/^PUBLIC_KEY=//p' /boot/wireguard-public.txt 2>/dev/null | head -n 1)"
 echo "opts=$(sed -n 's/^MOTION_LOGGER_OPTS="\(.*\)"/\1/p' /etc/default/motion_logger 2>/dev/null | head -n 1)"
 echo "log_total_bytes=$(ls -l /data/motion.jsonl* 2>/dev/null | awk '{s+=$5} END{print s+0}')"
 """
@@ -171,6 +179,7 @@ DETACH = "setsid sh -c '{}' >/dev/null 2>&1 </dev/null &"
 WIFI_APPLY_CMD = DETACH.format("sleep 2; /etc/init.d/S41wifi restart") + " echo started"
 LOGGER_RESTART_CMD = DETACH.format(
     "kill $(pidof gpioset) 2>/dev/null; sleep 1; /etc/init.d/S99motion_logger restart") + " echo started"
+WG_RESTART_CMD = DETACH.format("/etc/init.d/S42wireguard restart") + " echo started"
 REBOOT_CMD = DETACH.format("sleep 1; reboot") + " echo started"
 
 LOG_MAX_MB_LIMIT = 50      # застосунок приймає й більше, але розділ /data має лише 1 ГБ
@@ -236,7 +245,7 @@ class Control:
     """Дії над платою. runner(cmd, stdin) повертає (код, stdout, stderr); у тестах його підміняють."""
 
     ACTIONS = ("wifi_list", "wifi_scan", "wifi_add", "wifi_remove", "wifi_apply",
-               "logger_restart", "led_set", "led_auto", "reboot", "log_limit")
+               "logger_restart", "led_set", "led_auto", "reboot", "log_limit", "wg_restart")
 
     def __init__(self, runner):
         self._runner = runner
@@ -269,7 +278,13 @@ class Control:
         opts = kv.get("opts", "")
         mm, kk = re.search(r"--log-max-mb\s+(\d+)", opts), re.search(r"--log-keep\s+(\d+)", opts)
         log_max, log_keep = (int(mm.group(1)) if mm else None), (int(kk.group(1)) if kk else None)
+        pi_unix, hs = num("pi_unix", int), num("wg_handshake", int)
+        tr = kv.get("wg_transfer", "").split()
         return {
+            "wg_state": kv.get("wg") or None, "wg_ip": kv.get("wg_ip") or None, "wg_pubkey": kv.get("wg_pubkey") or None,
+            "wg_handshake_age_s": (pi_unix - hs) if (pi_unix and hs and hs > 0 and pi_unix >= hs) else None,
+            "wg_rx": int(tr[0]) if len(tr) == 2 and tr[0].isdigit() else None,
+            "wg_tx": int(tr[1]) if len(tr) == 2 and tr[1].isdigit() else None,
             "log_max_mb": log_max, "log_keep": log_keep, "log_total_bytes": num("log_total_bytes", int),
             "log_window_days": window_days(log_max, log_keep) if log_max and log_keep else None,
             "uptime_s": num("uptime_s", float), "temp_c": num("temp_c", float), "ssid": kv.get("ssid") or None,
@@ -349,6 +364,14 @@ class Control:
         self._ok(LOGGER_RESTART_CMD, fail="Не вдалося перезапустити запис.")
         return {"started": True, "note": "Запис і датчики перезапускаються (≈ 5–10 с). У логу з'явиться новий запуск."}
 
+    # --- тунель WireGuard ---
+    def wg_restart(self):
+        state = self.status().get("wg_state")
+        if state == "absent":
+            raise ControlError("У цьому образі нема WireGuard (немає /etc/init.d/S42wireguard).", 409, "absent")
+        self._ok(WG_RESTART_CMD, fail="Не вдалося перезапустити тунель.")
+        return {"started": True, "note": "Тунель перезапускається; handshake з'явиться за кілька секунд, якщо є інтернет."}
+
     # --- обмеження розміру лога ---
     def log_limit(self, max_mb, keep):
         if isinstance(max_mb, bool) or isinstance(keep, bool) or not isinstance(max_mb, int) or not isinstance(keep, int):
@@ -400,6 +423,8 @@ class Control:
             return self.wifi_remove(args.get("ssid"), bool(args.get("force_current")))
         if action == "led_set":
             return self.led_set(args.get("levels"))
+        if action == "wg_restart":
+            return self.wg_restart()
         if action == "log_limit":
             return self.log_limit(args.get("max_mb"), args.get("keep"))
         return getattr(self, action)()
