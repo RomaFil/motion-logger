@@ -184,3 +184,11 @@ canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: no
 .live-badge.connecting { color: #ffb02e; border-color: #8a5a00; }
 .live-badge.error { color: #ff7a70; border-color: #8a3a34; }
 .vgauge { width: 100%; max-width: 340px; height: 150px; display: block; margin-top: .4rem; }
+
+.ori-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(240px, 380px); gap: 1.2rem; align-items: start; }
+#board-calib { width: 100%; height: 260px; display: block; background: var(--stage); border-radius: 14px; cursor: grab; touch-action: none; }
+.radios { display: grid; gap: .3rem; margin: .4rem 0; }
+.radios label { display: flex; gap: .5rem; align-items: center; }
+.steps { margin: .4rem 0 .8rem 1.1rem; padding: 0; color: var(--muted); font-size: .9rem; max-width: 60ch; }
+.live-badge.off, .live-badge.streaming, .live-badge.connecting, .live-badge.error { background: none; }
+@media (max-width: 900px) { .ori-grid { grid-template-columns: 1fr; } }

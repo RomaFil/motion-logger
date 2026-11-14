@@ -288,6 +288,14 @@ class Store:
             gyro, accel2, accel, boot = list(self._gyro), list(self._accel2), list(self._accel), self.boot_index
             return self.calibration.compute(gyro, accel2, accel, boot, window_s, level)
 
+    def set_orientation(self, entry):
+        with self._lock:
+            self.calibration.set_orientation(entry)
+
+    def clear_orientation(self):
+        with self._lock:
+            self.calibration.clear_orientation()
+
     def calibration_reset(self):
         with self._lock:
             self.calibration.reset()
@@ -346,6 +354,7 @@ class Store:
             snap = {
                 "gyro_bias": bias_now, "gyro_bias_source": "калібрування" if cal_bias else "оцінка за спокоєм",
                 "calibration": self.calibration.summary(temp_now),
+                "orientation": self.calibration.orientation,
                 "rate_log_lines_s": round(log_n / max(1.0, min(LOG_RATE_WINDOW_MS / 1000.0, log_span + 1.0)), 2),
                 "stillness": stillness.assess(self._accel, self._accel2, self._gyro, bias_now, self.boot_index),
                 "phase": self.phase, "gps_row_last": self.gps_row_last,

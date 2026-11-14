@@ -49,6 +49,7 @@ class Calibration:
     def __init__(self, path=None):
         self.path = path
         self.data = None
+        self.orientation = None   # матриця осей з майстра (orientation.py); живе окремо від нуля гіроскопа
         if path:
             self._load()
 
@@ -57,6 +58,9 @@ class Calibration:
         try:
             with open(self.path, "r", encoding="utf-8") as f:
                 d = json.load(f)
+            ori = d.pop("orientation", None)
+            if isinstance(ori, dict) and isinstance(ori.get("matrix"), list) and len(ori["matrix"]) == 3:
+                self.orientation = ori
             if all(k in d for k in ("gyro_bias", "accel_offset", "accel_scale")) and len(d["gyro_bias"]) == 3:
                 self.data = d
         except (OSError, ValueError):
@@ -65,18 +69,32 @@ class Calibration:
     def _save(self):
         if not self.path:
             return
-        tmp = self.path + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self.data, f, ensure_ascii=False, indent=1)
-        os.replace(tmp, self.path)
-
-    def reset(self):
-        self.data = None
-        if self.path:
+        if self.data is None and self.orientation is None:
             try:
                 os.remove(self.path)
             except OSError:
                 pass
+            return
+        out = dict(self.data or {})
+        if self.orientation is not None:
+            out["orientation"] = self.orientation
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, self.path)
+
+    def reset(self):
+        """Скидає нуль гіроскопа й масштаб акселерометра; осі моделі (майстер) лишаються."""
+        self.data = None
+        self._save()
+
+    def set_orientation(self, entry):
+        self.orientation = entry
+        self._save()
+
+    def clear_orientation(self):
+        self.orientation = None
+        self._save()
 
     # --- застосування ---
     @property

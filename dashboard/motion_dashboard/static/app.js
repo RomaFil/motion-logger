@@ -110,8 +110,7 @@
   // Живий потік ≈ 30 Гц: вмикаємо лише на розділах, де є 3D-модель («Зараз», «Калібр.»), і лише коли вкладка видима.
   function syncLive() {
     var want = snap && snap.live && snap.live.enabled && !document.hidden && (tab === "now" || tab === "calib");
-    var cal = snap && snap.calibration;
-    window.LiveView.setMatrix(cal && cal.orientation ? cal.orientation.matrix : null);
+    window.LiveView.setMatrix(snap && snap.orientation ? snap.orientation.matrix : null);
     if (want) window.LiveView.start(); else if (window.LiveView.es) window.LiveView.stop();
   }
 
@@ -439,6 +438,7 @@
   }
   function renderCalib() {
     if (!snap) return;
+    renderOriSaved();
     var sl = snap.stillness, ul = $("cal-checks"); clear(ul);
     if (!sl) { ul.appendChild(h("li", {}, h("span"), h("span", { "class": "note", text: "Даних ще замало (потрібно кілька секунд)." }), h("span"))); $("cal-verdict").textContent = ""; }
     else {
@@ -482,6 +482,45 @@
     });
   }
 
+  // ---------------------------------------------------------------------------------- майстер осей
+  var ORI_STEPS = {
+    flat: ["Поклади плату на стіл так, як вона має виглядати в моделі: довгий бік уздовж червоної осі X (праворуч), зелена Y від тебе. Натисни «1» і не рухай плату 3 с.",
+           "Нахили плату вправо: праве ребро вниз приблизно на 30°, без повороту вбік. Притримай нерухомо й натисни «2»."],
+    held: ["Тримай плату перед собою лицем до себе (як на твоєму фото), довгим боком горизонтально, і не рухай її. Натисни «1» і потримай 3 с.",
+           "Нахили плату вправо, як кермо: праве ребро вниз приблизно на 30°. Притримай нерухомо й натисни «2»."]
+  };
+  function oriMode() { return document.querySelector('input[name="ori-mode"]:checked').value; }
+  function renderOriSteps() {
+    var ol = $("ori-steps"); clear(ol);
+    ORI_STEPS[oriMode()].forEach(function (t) { ol.appendChild(h("li", { text: t })); });
+  }
+  function renderOriSaved() {
+    var o = snap && snap.orientation;
+    $("ori-saved").textContent = o ? "Осі збережено (" + (o.mode === "held" ? "плату тримали лицем до себе" : "плата лежала на столі") + ", " + new Date(o.created_unix * 1000).toLocaleString("uk-UA") + "). Модель вище вже користується ними." : "Осі ще не відкалібровано: модель використовує осі датчика як є.";
+  }
+  function bindOrientation() {
+    document.querySelectorAll('input[name="ori-mode"]').forEach(function (r) { r.addEventListener("change", renderOriSteps); });
+    renderOriSteps();
+    var capture = function (pose, btn) {
+      say("ori-result", true, "Тримай плату нерухомо, записую 3 с…");
+      busy(btn, postJSON("/api/calibration/orientation/capture", { pose: pose, mode: oriMode(), seconds: 3 })).then(function (r) {
+        if (!r.ok) return say("ori-result", false, r.error);
+        if (pose === "hold") { $("ori-right").disabled = false; return say("ori-result", true, "Стійку записано. Тепер нахили плату вправо й натисни «2»."); }
+        $("ori-right").disabled = true;
+        say("ori-result", true, "Готово: осі збережено. Нахили плату в різні боки й подивись на модель: вона має рухатись так само.");
+        getJSON("/api/state").then(function (s) { snap = s; renderOriSaved(); syncLive(); });
+      });
+    };
+    $("ori-hold").addEventListener("click", function () { capture("hold", $("ori-hold")); });
+    $("ori-right").addEventListener("click", function () { capture("right", $("ori-right")); });
+    $("ori-reset").addEventListener("click", function () {
+      postJSON("/api/calibration/orientation/reset", {}).then(function (r) {
+        say("ori-result", r.ok, r.ok ? "Осі скинуто." : r.error); $("ori-right").disabled = true;
+        getJSON("/api/state").then(function (s) { snap = s; renderOriSaved(); syncLive(); });
+      });
+    });
+  }
+
   // ---------------------------------------------------------------------------------- цикл опитування
   function renderState() { syncLive(); if (tab === "calib") renderCalib(); if (tab === "control" && snap && !Control.ready) Control.activate(); renderConn(); renderNow(); if (tab === "events") renderEvents(); if (tab === "raw") renderCounters(); }
   var busyPoll = false, tick = 0;
@@ -502,7 +541,9 @@
   board = window.Board3D.create($("board-live"));
   window.MotionView.init();
   bindControl();
-  window.LiveView.init(board, { gauge: "vz-gauge", text: "now-live", badge: "live-badge" });
+  var boardCalib = window.Board3D.create($("board-calib"));
+  window.LiveView.init(board, { gauge: "vz-gauge", text: "now-live", badge: "live-badge" }, [boardCalib]);
+  bindOrientation();
   document.addEventListener("visibilitychange", syncLive);
   $("view-reset").addEventListener("click", function () { board.resetView(); });
   bindCalib();

@@ -11,11 +11,13 @@ import hmac
 import json
 import os
 import secrets
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
 from .calibration import CalibrationError
+from . import orientation as ori
 from .control import ControlError
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
@@ -44,6 +46,8 @@ def _host_only(value):
 
 def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
     allowed = set(LOCAL_HOSTS) | {_host_only(h) for h in extra_hosts}
+    pending = {}                       # перший крок майстра осей («стійка») чекає на другий («вправо»)
+    pending_lock = threading.Lock()
 
     class Handler(BaseHTTPRequestHandler):
         server_version = "MotionDashboard/2"
@@ -210,6 +214,36 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
                 return self._calibration(path[len(cal_prefix):], args)
             self._control(path[len(prefix):], args)
 
+        def _orientation_capture(self, args):
+            if live is None:
+                return self._json(409, {"ok": False, "error": "Потрібен живий потік (дашборд запущено без --ssh або з --no-live)."})
+            pose, mode = args.get("pose"), args.get("mode", "flat")
+            try:
+                seconds = max(1.0, min(float(args.get("seconds", 3)), 6.0))
+            except (TypeError, ValueError):
+                return self._json(400, {"ok": False, "error": "Некоректна тривалість."})
+            if pose not in ("hold", "right") or mode not in ori.MODES:
+                return self._json(400, {"ok": False, "error": "Некоректні параметри."})
+            if pose == "right":
+                with pending_lock:
+                    first = dict(pending) if pending else None
+                if not first:
+                    raise ori.OrientationError("Спершу запиши стійку (крок 1).")
+                mode = first["mode"]
+            mean = ori.capture(live, seconds)
+            vec = [mean["ax"], mean["ay"], mean["az"]]
+            if pose == "hold":
+                with pending_lock:
+                    pending.clear()
+                    pending.update({"a0": vec, "mode": mode})
+                return self._json(200, {"ok": True, "step": "hold", "a": [round(x, 3) for x in vec], "n": mean["n"]})
+            matrix = ori.compute_matrix(first["a0"], vec, mode)
+            entry = ori.entry(matrix, mode, first["a0"], vec)
+            store.set_orientation(entry)
+            with pending_lock:
+                pending.clear()
+            return self._json(200, {"ok": True, "step": "right", "orientation": entry})
+
         def _calibration(self, action, args):
             try:
                 if action == "run":
@@ -218,7 +252,14 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
                 if action == "reset":
                     store.calibration_reset()
                     return self._json(200, {"ok": True})
-            except CalibrationError as e:
+                if action == "orientation/reset":
+                    store.clear_orientation()
+                    with pending_lock:
+                        pending.clear()
+                    return self._json(200, {"ok": True})
+                if action == "orientation/capture":
+                    return self._orientation_capture(args)
+            except (CalibrationError, ori.OrientationError) as e:
                 return self._json(409, {"ok": False, "error": str(e)})
             except (TypeError, ValueError):
                 return self._json(400, {"ok": False, "error": "Некоректні параметри."})

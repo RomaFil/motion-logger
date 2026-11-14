@@ -229,6 +229,7 @@
       },
       setLeds: function (arr) { leds = arr.map(Boolean); dirty = true; schedule(); },
       redraw: function () { resize(); dirty = true; schedule(); },
+      visible: function () { return canvas.offsetParent !== null; },
       resetView: resetView
     };
   }

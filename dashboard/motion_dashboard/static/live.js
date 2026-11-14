@@ -65,9 +65,9 @@
 
   // ---------------------------------------------------------------------------------------- керування потоком і показ
   var LiveView = {
-    fusion: new Fusion(), es: null, status: "off", rate: 0, board: null, matrix: null, el: {}, lastPaint: 0, info: null, count: 0, tmark: 0,
-    init: function (board, ids) {
-      this.board = board; this.el = ids;
+    fusion: new Fusion(), es: null, status: "off", rate: 0, board: null, boards: [], matrix: null, el: {}, lastPaint: 0, info: null, count: 0, tmark: 0,
+    init: function (board, ids, extraBoards) {
+      this.board = board; this.boards = [board].concat(extraBoards || []); this.el = ids;
       this.canvas = document.getElementById(ids.gauge);
       this.paintGauge();
     },
@@ -105,7 +105,8 @@
     paint: function () {
       var now = performance.now();
       var f = this.fusion;
-      this.board.setPose(this.upModel(), f.yaw, false);
+      var up = this.upModel();
+      this.boards.forEach(function (b) { if (b.visible()) b.setPose(up, f.yaw, false); });
       if (now - this.lastPaint < 120) return;     // текст і графік ≈ 8 разів на секунду
       this.lastPaint = now;
       if (now - this.tmark > 1000) { this.rate = this.count * 1000 / (now - this.tmark); this.count = 0; this.tmark = now; this.show(); }
@@ -117,11 +118,12 @@
       }
     },
     show: function () {
-      var b = document.getElementById(this.el.badge);
+      var b = document.getElementById(this.el.badge), b2 = document.getElementById("live-badge-calib");
       if (!b) return;
       var t = { off: "Живий потік вимкнений (модель оновлюється раз на секунду)", connecting: "Живий потік: підключаюсь…", error: "Живий потік: помилка" + (this.info && this.info.error ? " (" + this.info.error + ")" : ""),
         streaming: "Живий потік: " + Math.round(this.rate || (this.info && this.info.rate_hz) || 0) + " Гц" }[this.status];
       b.textContent = t; b.className = "live-badge " + this.status;
+      if (b2) { b2.textContent = t; b2.className = "live-badge " + this.status; }
     },
     paintGauge: function () {
       var cv = this.canvas; if (!cv) return;

@@ -122,6 +122,28 @@
     <section class="view" id="view-calib" aria-labelledby="h-calib" hidden>
       <h1 id="h-calib">Калібрування</h1>
       <p class="lead">Нерухомий датчик не показує ідеальних нуля й 1 g: у гіроскопа є постійне «обертання», а довжина вектора прискорення відхиляється від 1 g. Калібрування запам'ятовує ці поправки за хвилину спокою. Вони діють у дашборді (показ, аналіз руху, 3D); лог на платі лишається сирим.</p>
+      <section class="block" id="ori-block">
+        <h2>Осі моделі (орієнтація)</h2>
+        <p class="note">Якщо модель нахиляється не в той бік, що плата, або не крутиться навколо вертикалі, треба один раз показати, як ти тримаєш плату. Два положення по 3 секунди, живий потік має працювати (бейдж «Живий потік» нижче).</p>
+        <div class="ori-grid">
+          <div>
+            <div class="radios" role="radiogroup" aria-label="Як тримаєш плату">
+              <label><input type="radio" name="ori-mode" value="flat" checked> Плата лежить на столі</label>
+              <label><input type="radio" name="ori-mode" value="held"> Тримаю плату лицем до себе (як на фото)</label>
+            </div>
+            <ol class="steps" id="ori-steps"></ol>
+            <div class="row">
+              <button type="button" class="btn primary" id="ori-hold">1. Записати стійку (3 с)</button>
+              <button type="button" class="btn primary" id="ori-right" disabled>2. Записати нахил вправо (3 с)</button>
+              <button type="button" class="btn" id="ori-reset">Скинути осі</button>
+            </div>
+            <p class="result" id="ori-result" role="status"></p>
+            <p class="note" id="ori-saved"></p>
+            <p class="live-badge off" id="live-badge-calib"></p>
+          </div>
+          <canvas id="board-calib" aria-label="3D-модель плати для перевірки осей"></canvas>
+        </div>
+      </section>
       <section class="block">
         <h2>Чи стоїть плата зараз</h2>
         <p class="note">Друга думка за двома датчиками (вікно ≈ 5 с), незалежно від фільтра руху на платі.</p>
