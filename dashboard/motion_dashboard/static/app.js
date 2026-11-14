@@ -107,6 +107,14 @@
     return parts.join(" · ");
   }
 
+  // Живий потік ≈ 30 Гц: вмикаємо лише на розділах, де є 3D-модель («Зараз», «Калібр.»), і лише коли вкладка видима.
+  function syncLive() {
+    var want = snap && snap.live && snap.live.enabled && !document.hidden && (tab === "now" || tab === "calib");
+    var cal = snap && snap.calibration;
+    window.LiveView.setMatrix(cal && cal.orientation ? cal.orientation.matrix : null);
+    if (want) window.LiveView.start(); else if (window.LiveView.es) window.LiveView.stop();
+  }
+
   function renderNow() {
     if (!snap) return;
     var a2 = snap.accel2_last, g = snap.gyro_last, ac = snap.accel_last, c = snap.counters;
@@ -116,9 +124,11 @@
       var mag = Math.hypot(a2.x_g, a2.y_g, a2.z_g), tilt = Math.acos(Math.max(-1, Math.min(1, a2.z_g / (mag || 1)))) * 180 / Math.PI;
       var still = snap.stillness && snap.stillness.still && !(ac && ac.moving), src = (still && snap.accel2_avg) ? snap.accel2_avg : a2;
       var sv = smoothUp(corrected(src), !still);
-      board.setPose(sv, undefined, false);
-      mag = Math.hypot(sv[0], sv[1], sv[2]); tilt = Math.acos(Math.max(-1, Math.min(1, sv[2] / (mag || 1)))) * 180 / Math.PI;
-      parts.push("нахил плати " + num(tilt, 1) + "°" + (still ? " (середнє за 30 с)" : ""));
+      if (!window.LiveView.active()) {   // без живого потоку: модель за 1 відліком на секунду з лога
+        board.setPose(sv, undefined, false);
+        mag = Math.hypot(sv[0], sv[1], sv[2]); tilt = Math.acos(Math.max(-1, Math.min(1, sv[2] / (mag || 1)))) * 180 / Math.PI;
+        parts.push("нахил плати " + num(tilt, 1) + "°" + (still ? " (середнє за 30 с)" : ""));
+      }
     }
     if (g && typeof g.x_dps === "number") {
       var b = snap.gyro_bias || [0, 0, 0];
@@ -473,7 +483,7 @@
   }
 
   // ---------------------------------------------------------------------------------- цикл опитування
-  function renderState() { if (tab === "calib") renderCalib(); if (tab === "control" && snap && !Control.ready) Control.activate(); renderConn(); renderNow(); if (tab === "events") renderEvents(); if (tab === "raw") renderCounters(); }
+  function renderState() { syncLive(); if (tab === "calib") renderCalib(); if (tab === "control" && snap && !Control.ready) Control.activate(); renderConn(); renderNow(); if (tab === "events") renderEvents(); if (tab === "raw") renderCounters(); }
   var busyPoll = false, tick = 0;
   function poll() {
     if (busyPoll || document.hidden) return;
@@ -492,6 +502,8 @@
   board = window.Board3D.create($("board-live"));
   window.MotionView.init();
   bindControl();
+  window.LiveView.init(board, { gauge: "vz-gauge", text: "now-live", badge: "live-badge" });
+  document.addEventListener("visibilitychange", syncLive);
   $("view-reset").addEventListener("click", function () { board.resetView(); });
   bindCalib();
   $("raw-src").addEventListener("change", pollRaw);

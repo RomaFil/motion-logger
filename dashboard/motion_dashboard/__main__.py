@@ -5,6 +5,7 @@ import sys
 
 from .calibration import Calibration, default_path
 from .control import Control, make_ssh_runner
+from .live import LiveSource, pi_command
 from .server import make_server
 from .sources import CommandSource, DEFAULT_REMOTE_LOG, FileSource, ssh_command
 from .store import Store
@@ -34,6 +35,8 @@ def build_parser():
                     help="з --ssh: вимкнути вкладку «Керування» (Wi-Fi, світлодіоди, перезапуск); лише перегляд")
     ap.add_argument("--calibration", metavar="ФАЙЛ", default=default_path(),
                     help="де зберігати калібрування гіроскопа й акселерометра (за замовчуванням %(default)s)")
+    ap.add_argument("--no-live", action="store_true",
+                    help="з --ssh: вимкнути живий потік акселерометра й гіроскопа (≈ 30 Гц, окремий SSH-канал, лише поки відкрита сторінка)")
     ap.add_argument("--host", default="127.0.0.1", help="адреса, на якій слухає дашборд (%(default)s)")
     ap.add_argument("--port", type=int, default=8765, help="порт дашборда (%(default)s)")
     ap.add_argument("--region", type=parse_region, metavar="LAT_MIN,LAT_MAX,LON_MIN,LON_MAX",
@@ -56,9 +59,13 @@ def main(argv=None):
     control = None
     if args.ssh and not args.no_control:
         control = Control(make_ssh_runner(args.ssh, args.ssh_arg))
-    server = make_server(store, args.host, args.port, control=control)
+    live = None
+    if args.ssh and not args.no_live:
+        live = LiveSource(ssh_command(args.ssh, pi_command(), args.ssh_arg))
+    server = make_server(store, args.host, args.port, control=control, live=live)
     print("Дашборд: http://%s:%d/  (Ctrl+C щоб зупинити)" % (args.host, args.port), flush=True)
     print("Керування платою: %s" % ("увімкнено (через SSH)" if control else "вимкнено"), flush=True)
+    print("Живий потік датчиків: %s" % ("увімкнено (≈ 30 Гц, лише поки відкрита сторінка)" if live else "вимкнено"), flush=True)
     if args.host not in ("127.0.0.1", "localhost", "::1"):
         print("Увага: сторінка без пароля, слухає не лише цей комп'ютер.", file=sys.stderr)
     try:
@@ -66,6 +73,8 @@ def main(argv=None):
     except KeyboardInterrupt:
         pass
     finally:
+        if live:
+            live.stop()
         source.stop()
         server.server_close()
     return 0

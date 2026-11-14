@@ -178,3 +178,9 @@ dialog::backdrop { background: rgba(10, 16, 25, .55); }
 canvas { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .link { font: inherit; background: none; border: 0; padding: 0; color: var(--stage-ink); text-decoration: underline; cursor: pointer; }
 .feed .sub { display: block; color: var(--muted); font-size: .8rem; }
+
+.live-badge { display: inline-block; margin: .6rem 0 .2rem; padding: .15rem .6rem; border-radius: 999px; font-size: .78rem; border: 1px solid #3a4a64; color: var(--stage-muted); }
+.live-badge.streaming { color: #3ddc97; border-color: #1f8f63; }
+.live-badge.connecting { color: #ffb02e; border-color: #8a5a00; }
+.live-badge.error { color: #ff7a70; border-color: #8a3a34; }
+.vgauge { width: 100%; max-width: 340px; height: 150px; display: block; margin-top: .4rem; }

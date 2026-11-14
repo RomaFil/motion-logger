@@ -30,6 +30,9 @@
         <div class="stage-text">
           <p class="state" id="now-state">Чекаю дані…</p>
           <p class="state-sub" id="now-sub"></p>
+          <p class="live-badge off" id="live-badge"></p>
+          <p class="state-sub" id="now-live"></p>
+          <canvas id="vz-gauge" class="vgauge" aria-label="Рух плати вгору і вниз: зміщення, стрілка швидкості й графік"></canvas>
           <p class="leds-legend" id="now-leds"></p>
         </div>
       </div>
@@ -261,6 +264,7 @@
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script src="/static/board3d.js"></script>
 <script src="/static/views.js"></script>
+<script src="/static/live.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

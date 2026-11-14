@@ -11,6 +11,7 @@ import hmac
 import json
 import os
 import secrets
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -24,7 +25,7 @@ CONTENT_TYPES = {
     ".css": "text/css; charset=utf-8",
 }
 # Лише ці файли віддаємо зі static/ (ніяких шляхів із підкаталогами).
-STATIC_FILES = ("index.html", "app.js", "board3d.js", "views.js", "style.css")
+STATIC_FILES = ("index.html", "app.js", "board3d.js", "views.js", "live.js", "style.css")
 TOKEN_PLACEHOLDER = "__DASH_TOKEN__"
 MAX_BODY = 4096
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]", "::1")
@@ -41,7 +42,7 @@ def _host_only(value):
     return value.split(":", 1)[0]
 
 
-def make_handler(store, control=None, token=None, extra_hosts=()):
+def make_handler(store, control=None, token=None, extra_hosts=(), live=None):
     allowed = set(LOCAL_HOSTS) | {_host_only(h) for h in extra_hosts}
 
     class Handler(BaseHTTPRequestHandler):
@@ -90,6 +91,7 @@ def make_handler(store, control=None, token=None, extra_hosts=()):
                 if path == "/api/state":
                     snap = store.snapshot(light=True)
                     snap["control"] = {"enabled": control is not None}
+                    snap["live"] = {"enabled": live is not None}
                     return self._json(200, snap)
                 if path == "/api/series":
                     return self._json(200, store.series(int(arg("tail", "0")) or None))
@@ -106,6 +108,8 @@ def make_handler(store, control=None, token=None, extra_hosts=()):
                     return self._json(200, {"rows": store.raw_rows(arg("src"), int(arg("limit", "100")))})
                 if path == "/api/control/status":
                     return self._control("status", {})
+                if path.startswith("/api/live"):
+                    return self._live(path, arg)
             except ValueError:
                 return self._json(400, {"error": "Некоректний параметр запиту."})
             if path in ("/", "/index.html"):
@@ -119,6 +123,49 @@ def make_handler(store, control=None, token=None, extra_hosts=()):
             if name == "index.html":
                 body = body.replace(TOKEN_PLACEHOLDER.encode(), (token or "").encode())
             self._send(200, body, CONTENT_TYPES[os.path.splitext(name)[1]])
+
+        def _live(self, path, arg):
+            if live is None:
+                return self._json(409, {"error": "Живий потік вимкнений: дашборд запущено без --ssh або з --no-live.", "code": "disabled"})
+            live.touch()
+            if path == "/api/live/info":
+                return self._json(200, dict(live.info(), scales=live.scales))
+            if path == "/api/live":
+                return self._json(200, {"info": live.info(), "samples": live.since(int(arg("since", "0")))})
+            if path == "/api/live/stream":
+                return self._live_stream(int(arg("since", "0")))
+            return self._send(404, b"not found\n", "text/plain; charset=utf-8")
+
+        def _live_stream(self, seq):
+            """Server-Sent Events: пачки нових відліків ≈ 25 разів на секунду, поки сторінка відкрита."""
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Accel-Buffering", "no")
+            self.end_headers()
+            last_info, last_beat = None, time.monotonic()
+            try:
+                while True:
+                    live.touch()
+                    samples = live.since(seq)
+                    info = live.info()
+                    chunk = ""
+                    if samples:
+                        seq = samples[-1]["n"]
+                        chunk += "event: samples\ndata: " + json.dumps(samples, separators=(",", ":")) + "\n\n"
+                    key = (info["status"], info["error"])
+                    if key != last_info:
+                        last_info = key
+                        chunk += "event: info\ndata: " + json.dumps(dict(info, scales=live.scales)) + "\n\n"
+                    if not chunk and time.monotonic() - last_beat > 10:
+                        chunk = ": ping\n\n"
+                    if chunk:
+                        last_beat = time.monotonic()
+                        self.wfile.write(chunk.encode("utf-8"))
+                        self.wfile.flush()
+                    time.sleep(0.04)
+            except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError, OSError):
+                return
 
         def _control(self, action, args):
             if control is None:
@@ -180,9 +227,9 @@ def make_handler(store, control=None, token=None, extra_hosts=()):
     return Handler
 
 
-def make_server(store, host="127.0.0.1", port=8765, control=None, token=None):
+def make_server(store, host="127.0.0.1", port=8765, control=None, token=None, live=None):
     if not token:
         token = secrets.token_urlsafe(24)
-    server = ThreadingHTTPServer((host, port), make_handler(store, control, token, extra_hosts=(host,)))
+    server = ThreadingHTTPServer((host, port), make_handler(store, control, token, extra_hosts=(host,), live=live))
     server.dash_token = token
     return server
