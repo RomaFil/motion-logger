@@ -4,7 +4,9 @@
 #   status повертає 0 / 3; застарілий PID-файл не заважає; процес, що ігнорує SIGTERM, вбивається;
 #   параметри з /etc/default передаються демону; наглядач перезапускає демона після аварії
 #   (код не 0) і не перезапускає після успішного завершення; сирота після kill -9 наглядача
-#   прибирається при наступному start.
+#   прибирається при наступному start; програма запускається не від root (su motionlog, за замовчуванням),
+#   права на вузли й /data виставляються до запуску, MOTION_LOGGER_RUN_AS=root повертає root, а відсутній
+#   користувач дає запуск від root із записом у лог.
 # Процеси, що лишились без батьків, прибирає init (PID 1). У контейнері без справжнього init вони
 # стають зомбі й лишаються «живими» для kill -0: там запускайте перевірку під subreaper
 # (prctl PR_SET_CHILD_SUBREAPER), інакше перевірки «зник» дадуть FAIL.
@@ -38,6 +40,33 @@ check() {
 	fi
 }
 
+# Підміна su, chown і chgrp (на машині розробника ні користувача motionlog, ні root-прав нема): вони лише
+# записують виклики в $WORK/su.log і $WORK/priv.log. Фейковий su повторює форму виклику BusyBox su
+# (`su -s SH USER -c CMD`), запускає команду так само, як su (exec, той самий PID) і ігнорує USER.
+mkdir -p "$WORK/bin" "$WORK/dev" "$WORK/data/lost+found" "$WORK/data/wireguard"
+cat >"$WORK/bin/su" <<'EOF'
+#!/bin/sh
+shell=/bin/sh
+[ "$1" = -s ] && { shell=$2; shift 2; }
+user=$1
+shift
+[ "$1" = -c ] || { echo "fake su: очікувався -c, отримано: $*" >>"$SU_LOG"; exit 2; }
+cmd=$2
+shift 2
+echo "$user" >>"$SU_LOG"
+exec "$shell" -c "$cmd" "$@"
+EOF
+for tool in chown chgrp; do
+	printf '#!/bin/sh\necho "%s $*" >>"$PRIV_LOG"\n' "$tool" >"$WORK/bin/$tool"
+done
+chmod +x "$WORK/bin/su" "$WORK/bin/chown" "$WORK/bin/chgrp"
+SU_LOG="$WORK/su.log"
+PRIV_LOG="$WORK/priv.log"
+export SU_LOG PRIV_LOG
+PATH="$WORK/bin:$PATH"
+printf 'root:x:0:0:root:/root:/bin/sh\nmotionlog:x:500:500:Motion Logger service:/:/bin/false\n' >"$WORK/passwd"
+touch "$WORK/dev/gpiochip0" "$WORK/dev/ttyAMA2" "$WORK/data/motion.jsonl" "$WORK/data/motion.jsonl.1"
+
 # Фейкові демони: один завершується по SIGTERM, другий SIGTERM ігнорує.
 cat >"$WORK/good" <<'EOF'
 #!/bin/sh
@@ -68,6 +97,9 @@ make_script() {
 		-e "s|^STOP_TIMEOUT=.*|STOP_TIMEOUT=1|" \
 		-e "s|^IIO_ROOT=.*|IIO_ROOT=$WORK/iio|" \
 		-e "s|^IIO_WAIT=.*|IIO_WAIT=1|" \
+		-e "s|^PASSWD_FILE=.*|PASSWD_FILE=$WORK/passwd|" \
+		-e "s|^DEV_NODES=.*|DEV_NODES=\"$WORK/dev/gpiochip0 $WORK/dev/ttyAMA2\"|" \
+		-e "s|^DATA_DIR=.*|DATA_DIR=$WORK/data|" \
 		-e "s|/etc/default/\$NAME|$WORK/default|g" \
 		"$SCRIPT" >"$WORK/S99"
 	chmod +x "$WORK/S99"
@@ -188,6 +220,69 @@ check "stubborn живий" alive "$child5"
 check "stop = 0" rc 0 "$WORK/S99" stop
 check "наглядач вбито через SIGKILL" gone "$pid5"
 check "stubborn вбито через SIGKILL" gone "$child5"
+
+echo "S99motion_logger: програма не від root (su motionlog), права на вузли й /data"
+DEFAULTS="$HERE/../rootfs_overlay/etc/default/motion_logger"
+check "etc/default: MOTION_LOGGER_RUN_AS=motionlog за замовчуванням" grep -qx 'MOTION_LOGGER_RUN_AS=motionlog' "$DEFAULTS"
+check "скрипт: запасне значення теж motionlog" grep -qx 'MOTION_LOGGER_RUN_AS=motionlog' "$SCRIPT"
+make_script "$WORK/good"
+chmod 600 "$WORK/dev/gpiochip0" "$WORK/dev/ttyAMA2"
+rm -f "$WORK/su.log" "$WORK/priv.log" "$WORK/good.args" "$WORK/test.log"
+printf 'MOTION_LOGGER_OPTS="--iio-rate 100 --log-max-mb 12"\n' >"$WORK/default"
+check "start без MOTION_LOGGER_RUN_AS = 0" rc 0 "$WORK/S99" start
+sleep 1
+check "програму запущено через su motionlog" grep -qx motionlog "$WORK/su.log"
+check "параметри з тире (--iio-rate, --log-max-mb) дійшли цілими" grep -qx -e '--iio-rate 100 --log-max-mb 12' "$WORK/good.args"
+check "демон живий, status = 0" rc 0 "$WORK/S99" status
+check "gpiochip0: chgrp motionlog" grep -Fxq "chgrp motionlog $WORK/dev/gpiochip0" "$WORK/priv.log"
+check "ttyAMA2: chgrp motionlog" grep -Fxq "chgrp motionlog $WORK/dev/ttyAMA2" "$WORK/priv.log"
+check "вузли: режим 660" sh -c "[ \"\$(ls -l '$WORK/dev/gpiochip0' '$WORK/dev/ttyAMA2' | grep -c '^-rw-rw----')\" = 2 ]"
+check "/data: власник motionlog" grep -Fxq "chown motionlog:motionlog $WORK/data" "$WORK/priv.log"
+check "motion.jsonl: власник motionlog" grep -Fxq "chown motionlog:motionlog $WORK/data/motion.jsonl" "$WORK/priv.log"
+check "motion.jsonl.1 (ротація від root): власник motionlog" grep -Fxq "chown motionlog:motionlog $WORK/data/motion.jsonl.1" "$WORK/priv.log"
+check "каталоги lost+found і wireguard не чіпаємо" sh -c "! grep -Fq -e lost+found -e wireguard '$WORK/priv.log'"
+"$WORK/S99" stop >/dev/null 2>&1
+
+rm -f "$WORK/su.log" "$WORK/priv.log"
+printf 'MOTION_LOGGER_RUN_AS=\nMOTION_LOGGER_OPTS="--x"\n' >"$WORK/default"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 1
+check "порожнє MOTION_LOGGER_RUN_AS = motionlog, не root" grep -qx motionlog "$WORK/su.log"
+"$WORK/S99" stop >/dev/null 2>&1
+
+echo "S99motion_logger: після аварії права виставляються знову, програма знову від motionlog"
+make_script "$WORK/crasher"
+rm -f "$WORK/crasher.runs" "$WORK/su.log" "$WORK/priv.log"
+printf 'MOTION_LOGGER_OPTS="--x"\n' >"$WORK/default"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 4
+check "su викликано при кожному перезапуску ($(wc -l <"$WORK/su.log" 2>/dev/null || echo 0) разів)" test "$(wc -l <"$WORK/su.log")" -ge 2
+check "chgrp gpiochip0 повторено перед кожним запуском" test "$(grep -Fxc "chgrp motionlog $WORK/dev/gpiochip0" "$WORK/priv.log")" -ge 2
+"$WORK/S99" stop >/dev/null 2>&1
+
+echo "S99motion_logger: MOTION_LOGGER_RUN_AS=root повертає старий режим"
+make_script "$WORK/good"
+rm -f "$WORK/su.log" "$WORK/priv.log" "$WORK/good.args"
+printf 'MOTION_LOGGER_RUN_AS=root\nMOTION_LOGGER_OPTS="--root-mode"\n' >"$WORK/default"
+check "start = 0" rc 0 "$WORK/S99" start
+sleep 1
+check "демон запущено" grep -qx -e '--root-mode' "$WORK/good.args"
+check "su не викликався" test ! -e "$WORK/su.log"
+check "права на вузли й /data не змінювались" test ! -e "$WORK/priv.log"
+"$WORK/S99" stop >/dev/null 2>&1
+
+echo "S99motion_logger: користувача нема в системі: голосно в лог і запуск від root"
+rm -f "$WORK/su.log" "$WORK/priv.log" "$WORK/good.args" "$WORK/test.log"
+printf 'MOTION_LOGGER_RUN_AS=nosuchuser\nMOTION_LOGGER_OPTS="--fallback"\n' >"$WORK/default"
+check "start = 0 (пристрій має писати лог)" rc 0 "$WORK/S99" start
+sleep 1
+check "демон запущено попри відсутнього користувача" grep -qx -e '--fallback' "$WORK/good.args"
+check "у логу названо користувача" grep -Fq "user 'nosuchuser'" "$WORK/test.log"
+check "у логу сказано, що запуск від root" grep -Fq 'running as root instead' "$WORK/test.log"
+check "su не викликався" test ! -e "$WORK/su.log"
+check "права не чіпались" test ! -e "$WORK/priv.log"
+"$WORK/S99" stop >/dev/null 2>&1
+rm -f "$WORK/default"
 
 echo "S99motion_logger: аргументи"
 check "невідомий аргумент = 1" rc 1 "$WORK/S99" bogus

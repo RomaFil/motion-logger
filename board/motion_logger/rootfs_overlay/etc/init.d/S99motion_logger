@@ -9,6 +9,18 @@
 # через RESTART_DELAY секунд, щоразу вдвічі довше, до RESTART_DELAY_MAX. Успішне завершення
 # (код 0: скінченне джерело --replay, порожні параметри) не перезапускається.
 # PIDFILE містить PID наглядача, CHILD_PIDFILE PID самої програми.
+#
+# Права (принцип найменших привілеїв, презентація «Init»: не root без потреби). Сам скрипт і наглядач
+# працюють від root: запис sampling_frequency у sysfs, зміна власника вузлів /dev і /data, PID-файли у
+# /var/run, kill процесу іншого користувача потребують root. Програма motion_logger запускається від
+# користувача MOTION_LOGGER_RUN_AS (за замовчуванням motionlog, створений таблицею users.table образу)
+# через `su` BusyBox: su робить initgroups, setgid, setuid і одразу exec (без нового процесу, PID той самий).
+# Чому chgrp/chmod тут, а не правила mdev: у цьому образі вузли /dev створює ядро (devtmpfs, mdev не
+# запущений), вони мають root:root 0600; chgrp+chmod 660 перед кожним запуском (і після аварії, коли вузол
+# міг з'явитись пізніше) простіше й надійніше, ніж тримати демон mdev заради двох вузлів.
+# MOTION_LOGGER_RUN_AS=root повертає стару поведінку (все від root) без перезбирання образу. Якщо вказаного
+# користувача в системі нема, скрипт пише про це в LOGFILE й у stderr і запускає програму від root: лог
+# важливіший за принцип (пристрій має продовжити писати).
 NAME=motion_logger
 DAEMON=/usr/bin/$NAME
 PIDFILE=/var/run/$NAME.pid
@@ -29,19 +41,71 @@ RESTART_RESET=60
 # ще не встигнути з'явитись, коли init дійшов до S99).
 IIO_ROOT=/sys/bus/iio/devices
 IIO_WAIT=10
+# Файл користувачів (перевіряємо, що MOTION_LOGGER_RUN_AS існує) і вузли пристроїв, до яких програмі
+# потрібен доступ: світлодіоди й кнопка (gpiochip0), GPS (ttyAMA2). ADXL345 і MPU6050 програма читає з
+# sysfs IIO (атрибути доступні всім на читання), /dev/spidev* їй не потрібен і не відкривається.
+PASSWD_FILE=/etc/passwd
+DEV_NODES="/dev/gpiochip0 /dev/ttyAMA2"
+# Розділ журналу: його каталог і файли в ньому (motion.jsonl і ротації) мають належати користувачу програми.
+DATA_DIR=/data
 
 # Параметри запуску (джерело відліків, лог) лежать окремо, щоб не правити скрипт:
-# /etc/default/motion_logger, змінні MOTION_LOGGER_OPTS і MOTION_LOGGER_IIO_RATES.
+# /etc/default/motion_logger, змінні MOTION_LOGGER_OPTS, MOTION_LOGGER_IIO_RATES і MOTION_LOGGER_RUN_AS.
 # У MOTION_LOGGER_OPTS слово @ім'я (наприклад @mpu6050) скрипт замінює на каталог IIO-датчика з
 # таким ім'ям: номер iio:deviceN залежить від порядку підключення драйверів і може змінитись.
 MOTION_LOGGER_OPTS=""
 MOTION_LOGGER_IIO_RATES=""
+MOTION_LOGGER_RUN_AS=motionlog
 [ -r /etc/default/$NAME ] && . /etc/default/$NAME
 
 # Службова функція: 0, якщо процес із PID-файлу $1 (за замовчуванням PIDFILE) живий.
 is_running() {
 	pidfile=${1:-$PIDFILE}
 	[ -f "$pidfile" ] && kill -0 "$(cat "$pidfile")" 2>/dev/null
+}
+
+# Користувач, від якого запускаємо програму (змінна run_user, її виставляє start). Друкує повідомлення в
+# stderr і в LOGFILE.
+warn() {
+	echo "$NAME: $*" >&2
+	echo "$NAME: $*" >>"$LOGFILE"
+}
+
+# Друкує ім'я користувача для програми: MOTION_LOGGER_RUN_AS (порожнє значення = motionlog). root означає
+# «без зниження прав». Користувача, якого нема в PASSWD_FILE, замінюємо на root і голосно про це пишемо.
+resolve_run_user() {
+	want=${MOTION_LOGGER_RUN_AS:-motionlog}
+	if [ "$want" = root ]; then
+		echo root
+	elif grep -q "^$want:" "$PASSWD_FILE" 2>/dev/null; then
+		echo "$want"
+	else
+		warn "user '$want' (MOTION_LOGGER_RUN_AS) not found in $PASSWD_FILE, running as root instead"
+		echo root
+	fi
+}
+
+# Кроки, що потребують root, перед запуском програми не від root: група й режим вузлів /dev, власник
+# DATA_DIR і файлів у ньому (журнал, створений раніше від root; каталоги на кшталт lost+found і wireguard
+# лишаються root). Помилка одного кроку не зупиняє запуск: програма сама скаже, чого їй бракує.
+prepare_access() {
+	[ "$run_user" = root ] && return 0
+	grp=$(id -gn "$run_user" 2>/dev/null) || grp=$run_user
+	for node in $DEV_NODES; do
+		if [ -e "$node" ]; then
+			{ chgrp "$grp" "$node" && chmod 660 "$node"; } ||
+				warn "cannot give group $grp access to $node"
+		else
+			warn "$node does not exist (yet), $run_user cannot use it"
+		fi
+	done
+	if [ -d "$DATA_DIR" ]; then
+		chown "$run_user:$grp" "$DATA_DIR" || warn "cannot chown $DATA_DIR to $run_user"
+		for f in "$DATA_DIR"/*; do
+			[ -f "$f" ] && { chown "$run_user:$grp" "$f" || warn "cannot chown $f to $run_user"; }
+		done
+	fi
+	return 0
 }
 
 # Наглядач: працює у власному процесі (запускається у фоні), перезапускає програму після аварії.
@@ -54,8 +118,18 @@ supervise() {
 	delay=$RESTART_DELAY
 	while :; do
 		started=$(date +%s)
-		# shellcheck disable=SC2086  # параметри з файлу налаштувань мають розбиватись на слова
-		"$DAEMON" $opts &
+		prepare_access
+		if [ "$run_user" = root ]; then
+			# shellcheck disable=SC2086  # параметри з файлу налаштувань мають розбиватись на слова
+			"$DAEMON" $opts &
+		else
+			# Шлях і параметри передаємо змінними середовища, а не аргументами su: BusyBox su розбирає
+			# аргументи з тире (--iio, --log) як власні опції. Одинарні лапки навмисні: слова розбиває
+			# оболонка, яку запускає su, так само, як раніше це робила наша.
+			# shellcheck disable=SC2016
+			MOTION_LOGGER_EXEC=$DAEMON MOTION_LOGGER_ARGS=$opts \
+				su -s /bin/sh "$run_user" -c 'exec "$MOTION_LOGGER_EXEC" $MOTION_LOGGER_ARGS' &
+		fi
 		child=$!
 		echo "$child" >"$CHILD_PIDFILE"
 		# wait повертається й тоді, коли прийшов сигнал: чекаємо, поки програма справді вийде.
@@ -147,7 +221,8 @@ start() {
 		echo "$NAME: not started" >&2
 		return 1
 	}
-	set_iio_rates
+	set_iio_rates # запис у sysfs: лише від root, тож до зниження прав
+	run_user=$(resolve_run_user)
 
 	# Вивід: на DBG1, якщо такий порт є (у цьому образі нема), інакше у файл LOGFILE (слайд 39: логи кудись
 	# пишуться).
@@ -157,7 +232,7 @@ start() {
 		supervise >>"$LOGFILE" 2>&1 &
 	fi
 	echo $! >"$PIDFILE"
-	echo "$NAME: started"
+	echo "$NAME: started (program runs as $run_user)"
 }
 
 stop() {

@@ -27,8 +27,18 @@
 # (стара картка) лог опиниться на корені (120 МБ): тоді поверніть --log /var/log/motion.jsonl (tmpfs, зникає з живленням).
 #
 # Інші джерела (див. README, розділи «Імітатор датчика» і «Програвач запису акселерометра»), наприклад:
-#   MOTION_LOGGER_OPTS="--replay /root/accel_sample.csv --speed 1 --log /var/log/motion.jsonl"
+#   MOTION_LOGGER_OPTS="--replay /data/accel_sample.csv --speed 1 --log /var/log/motion.jsonl"
+# Файл для --replay клади туди, де його прочитає motionlog (/data, /tmp): /root закритий для всіх, крім root
+# (або постав MOTION_LOGGER_RUN_AS=root).
 # Без жодного джерела програма нічого не читає й одразу завершується.
+#
+# MOTION_LOGGER_RUN_AS: від кого працює програма. motionlog (користувач із board/motion_logger/users.table) це
+# звичайний режим: S99motion_logger лишає root лише собі (наглядач, запис частоти датчика, права на вузли) і
+# запускає програму через su. Їй потрібні /dev/gpiochip0 і /dev/ttyAMA2 (група motionlog, режим 660), датчики
+# IIO (читання відкрите всім) і /data (власник motionlog). Значення root повертає старий режим, без
+# перезбирання образу: правка цього рядка і `/etc/init.d/S99motion_logger restart`. Якщо вказаного користувача
+# нема в /etc/passwd, скрипт пише про це в /var/log/motion_logger.log і запускає програму від root.
+MOTION_LOGGER_RUN_AS=motionlog
 #
 # --iio-gyro @mpu6050: гіроскоп і температура того самого MPU6050, раз на секунду (крок 5.7).
 MOTION_LOGGER_IIO_RATES="mpu6050:100"
