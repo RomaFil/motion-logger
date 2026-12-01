@@ -1,0 +1,11 @@
+# Користувачі, яких Buildroot створює в образі (BR2_ROOTFS_USERS_TABLES у configs/motion_logger_defconfig).
+# Формат (docs/manual Buildroot, «Makeusers syntax»): username uid group gid password home shell groups comment.
+#
+# motionlog: службовий обліковий запис, від імені якого /etc/init.d/S99motion_logger запускає motion_logger
+# (принцип найменших привілеїв: програмі не потрібен root, їй потрібні лише GPIO, порт GPS, датчики IIO і /data).
+#   uid/gid 500 заданий явно: власник файлів у /data (розділ переживає перезапис образу) не має змінюватись
+#   між збірками; автоматичний uid (-1) залежить від порядку створення користувачів;
+#   password '*': вхід за паролем неможливий; home '-': домашнього каталогу нема (HOME це /);
+#   shell '-': /bin/false, тож ні ssh, ні getty не пустять;
+#   додаткових груп нема ('-'): доступ до /dev/gpiochip0 і /dev/ttyAMA2 дає S99 через chgrp motionlog + chmod 660.
+motionlog 500 motionlog 500 * - - - Motion Logger service

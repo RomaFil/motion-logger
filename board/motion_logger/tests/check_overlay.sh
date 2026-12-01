@@ -73,6 +73,30 @@ check "genimage: розділ data у sdcard.img" grep -q 'image = "data.ext4"' 
 check "busybox.fragment: ntpd" grep -qx 'CONFIG_NTPD=y' "$BOARD/busybox.fragment"
 check "S12mounts монтує третій розділ" grep -q '^DATA_DEV=/dev/mmcblk0p3$' "$OVERLAY/etc/init.d/S12mounts"
 
+echo "образ: розміри розділів не змінені (картка 32 ГБ, решта вільна)"
+DEFCONFIG="$BOARD/../../configs/motion_logger_defconfig"
+check "boot 32M" grep -qx '	size = 32M' "$BOARD/genimage.cfg.in"
+check "data 1G" grep -qx '	size = 1G' "$BOARD/genimage.cfg.in"
+check "rootfs 120M" grep -qx 'BR2_TARGET_ROOTFS_EXT2_SIZE="120M"' "$DEFCONFIG"
+
+echo "користувач motionlog (users.table)"
+TABLE="$BOARD/users.table"
+check "defconfig підключає users.table" grep -qx 'BR2_ROOTFS_USERS_TABLES="$(BR2_EXTERNAL_MOTION_LOGGER_PATH)/board/motion_logger/users.table"' "$DEFCONFIG"
+check "users.table існує" test -f "$TABLE"
+# Єдиний рядок без коментаря: username uid group gid password home shell groups comment...
+rows=$(grep -v '^[[:space:]]*#' "$TABLE" | grep -c '[^[:space:]]')
+check "users.table: рівно один користувач" test "$rows" -eq 1
+row=$(grep -v '^[[:space:]]*#' "$TABLE" | grep '[^[:space:]]')
+field() { printf '%s\n' "$row" | awk -v n="$1" '{print $n}'; }
+check "ім'я motionlog" test "$(field 1)" = motionlog
+check "uid системний, не root (100…999)" sh -c "[ '$(field 2)' -ge 100 ] && [ '$(field 2)' -le 999 ]"
+check "основна група motionlog" test "$(field 3)" = motionlog
+check "gid збігається з uid (власник файлів /data стабільний)" test "$(field 4)" = "$(field 2)"
+check "пароль * (вхід за паролем неможливий)" test "$(field 5)" = '*'
+check "домашнього каталогу нема (-)" test "$(field 6)" = -
+check "shell - (це /bin/false)" test "$(field 7)" = -
+check "додаткових груп нема (-)" test "$(field 8)" = -
+
 if [ "$failures" -ne 0 ]; then
 	echo "check_overlay: FAIL ($failures)"
 	exit 1
