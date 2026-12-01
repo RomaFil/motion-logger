@@ -3,6 +3,28 @@
 Фіксуємо те, що впливає на збірку образу чи поведінку на платі (вимога менторів Ajax: суттєві зміни збірки
 описувати окремо). Дрібні правки коду дивіться в `git log`.
 
+## 01.12.2026
+
+- **Програма працює від користувача `motionlog`, а не від root.** Гілка `feature/non-root-user` від `feature/wireguard`
+  (коміти `958b7f3`, `48dd52c`). `users.table` + `BR2_ROOTFS_USERS_TABLES` у `defconfig`: користувач і група `motionlog`
+  (uid/gid 500, пароль `*`, без shell і home). `S99motion_logger`: наглядач і підготовка (запис `sampling_frequency`, `chgrp
+  motionlog` + `chmod 660` для `/dev/gpiochip0` і `/dev/ttyAMA2`, `chown` `/data` і файлів у ньому) лишаються від root,
+  програма стартує через `su -s /bin/sh motionlog -c 'exec …'` BusyBox (шлях і параметри в змінних середовища: `su` сприймає
+  аргументи з тире як свої опції). `/etc/default/motion_logger`: `MOTION_LOGGER_RUN_AS=motionlog`; `root` повертає старий режим
+  без перезбирання образу; якщо користувача нема, скрипт пише про це в `/var/log/motion_logger.log` і запускає від root.
+  Вузли `/dev` створює ядро (devtmpfs, `mdev` не запущений; на живій платі `root:root 0600`), тому `chgrp`/`chmod` у `S99`,
+  а не правила `mdev`. `/dev/spidev*` не потрібен (ADXL345 через IIO sysfs). Розміри розділів не змінено
+  (boot 32 МБ + rootfs 120 МБ + data 1 ГБ; на картці 32 ГБ решта вільна). Застосунок `motion_logger` не змінювався.
+  Тести: `check_init_script.sh` (су, права, RUN_AS=root, відсутній користувач), `check_overlay.sh` (поля `users.table`, розміри).
+  **Образ** `sdcard-2026-12-01-nonroot-48dd52c.img`, зібрано з коміту `48dd52c`, SHA-256
+  `913dba1d8a9f4553b52f52f08cecaa6cc2f34b0f4699087df8e4565f61260152`, 1 233 125 888 Б. Збірка на VPS ≈ 3 хв (ядро не
+  перезбиралось). Перевірено без плати проти `8ee70d5` (`verify-nonroot.sh`, FAIL=0): розмітка, `Image`, DTB, overlay,
+  `config.txt`, `cmdline.txt`, `motion_logger`, `S01…S50` і `modules-load.d` збігаються побайтово; відрізняються `boot.scr` і
+  `u-boot.bin` (дата збірки), `etc/passwd`, `etc/group`, `etc/shadow`, `S99motion_logger`, `etc/default/motion_logger`.
+  **На платі не перевірено:** відкриття вузлів і запис у `/data` від `motionlog`, `ps` з користувачем, перезапуск з дашборда,
+  `MOTION_LOGGER_RUN_AS=root`, перезавантаження. Документація: `README.md` («Користувач і права»), `docs/design-doc.md`,
+  `docs/flash.md` (картка 32 ГБ, файли для boot-розділу).
+
 ## 14.11.2026
 
 - **WireGuard у образі: закритий тунель до VPS, що не заважає роботі без інтернету.** `S42wireguard` (інтерфейс `wg0`, пір до VPS

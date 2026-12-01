@@ -1,6 +1,6 @@
 # Запис образу на картку і перше ввімкнення
 
-Образ `sdcard.img` (збирається за `README.md` або `scripts/build.sh build`) пишуть на **окрему** microSD-картку, не на ту, де лежить Raspberry Pi OS. Образ займає 152 МБ (boot 32 МБ + rootfs 120 МБ), тож підійде картка більшого розміру; залишок картки образ не використовує.
+Образ `sdcard.img` (збирається за `README.md` або `scripts/build.sh build`) пишуть на **окрему** microSD-картку, не на ту, де лежить Raspberry Pi OS. Образ займає 1 233 125 888 байт (≈ 1,15 ГіБ): boot 32 МБ + rootfs 120 МБ + `/data` 1 ГБ для логу (до розділу `/data` був образ 152 МБ без нього). Він пишеться і на картку 32 ГБ: розміри розділів фіксовані (`genimage.cfg.in`, `BR2_TARGET_ROOTFS_EXT2_SIZE`), решта картки лишається **вільною й нерозміченою**, програма її не використовує (розмір `/data` змінюється в `board/motion_logger/genimage.cfg.in`, на самій картці розширення не пробувалось). Перевірка розмірів без плати: `board/motion_logger/tests/check_overlay.sh`.
 
 ## 1. Перевірити образ
 
@@ -11,7 +11,9 @@
 
 ## 2. Записати на картку
 
-Образ уже містить MBR з двома розділами (boot FAT і rootfs ext4), тому пишеться **цілком на пристрій**, а не в розділ.
+Образ уже містить MBR з трьома розділами (boot FAT 32 МБ, rootfs ext4 120 МБ, data ext4 1 ГБ), тому пишеться **цілком на пристрій**, а не в розділ.
+
+**Перед записом на картку, що вже працювала:** збережіть з її розділу boot файли, яких нема в образу й які не лежать у git: `wifi.txt` (мережі), `wireguard.txt` (ключі тунелю, `docs/wireguard.md`), `authorized_keys`. Запис образу стирає картку цілком, у тому числі розділ `/data` з логом: забрати лог (`/data/motion.jsonl*`) потрібно до запису. Стару картку з робочим образом краще не перезаписувати, а тримати як запасну.
 
 - **Linux/WSL:** `sudo dd if=sdcard.img of=/dev/sdX bs=4M conv=fsync status=progress`. Перевірте `X` командою `lsblk`: помилка зітре чужий диск.
 - **Windows:** будь-яка програма, що пише «сирий» образ (Raspberry Pi Imager: *Choose OS → Use custom*; balenaEtcher). Обираєте картку, а не системний диск. Налаштування «Customisation» в Imager вимкніть: вони змінюють файли Raspberry Pi OS, які в нашому образі інші (нашу картку цим не перевірено, загальне знання).
@@ -36,14 +38,15 @@
        ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=NUL root@<адреса>     # Windows
        ssh -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null root@<адреса>   # Linux
 
-   Нова картка дає плату з тією ж адресою, але новим ключем хоста, тому звичайний `known_hosts` скаржитиметься `REMOTE HOST IDENTIFICATION HAS CHANGED`. Опції вище це обходять, не чіпаючи вашого `known_hosts`. Щоб заходити без пароля, додайте свій публічний ключ у `/root/.ssh/authorized_keys` на платі.
+   Нова картка дає плату з тією ж адресою, але новим ключем хоста, тому звичайний `known_hosts` скаржитиметься `REMOTE HOST IDENTIFICATION HAS CHANGED`. Опції вище це обходять, не чіпаючи вашого `known_hosts`. Щоб заходити без пароля, додайте свій публічний ключ у `/root/.ssh/authorized_keys` на платі. Вхід по SSH лише як `root`: користувач `motionlog` (від нього працює програма) без пароля, без shell і без домашнього каталогу, зайти під ним не можна.
 4. Перевірка, що все працює:
 
        /etc/init.d/S99motion_logger status      # 0 = запущено
+       ps -o user,pid,args | grep motion_logger # програма від motionlog; наглядач (/bin/sh S99motion_logger) від root
        cat /sys/bus/iio/devices/iio:device*/name   # mpu6050, adxl345
        tail -n 3 /data/motion.jsonl            # рядок log, далі accel, accel2, gps, лог росте
 
-   Лог лежить на tmpfs і зникає після вимкнення живлення.
+   Лог лежить на розділі `/data` (ext4 на картці) і переживає вимкнення живлення. Повернути запуск від root без перезбирання образу: у `/etc/default/motion_logger` рядок `MOTION_LOGGER_RUN_AS=root`, потім `/etc/init.d/S99motion_logger restart` (докладніше в `README.md`, «Користувач і права»).
 
 ## 5. Консоль на UART (кабель JST-SH до роз'єму JST Pi 5, `ttyAMA10`)
 
@@ -57,7 +60,7 @@ USB-UART 3,3 В, 115200 8N1 (`picocom -b 115200 /dev/ttyUSB0` або PuTTY), TX 
 | Нічого не відбувається, діод Pi не блимає | картка записана не як «сирий» образ, а як файл на розділ; запишіть заново |
 | З U-Boot не завантажується | на диску `boot` мають бути `u-boot.bin`, `boot.scr`, `Image`, у `config.txt` `kernel=u-boot.bin`; для відкату на запуск без U-Boot змініть цей рядок на `kernel=Image` |
 | `Permission denied` по SSH | пароль із `configs/motion_logger_defconfig`; ключ додається вручну (п. 3) |
-| Застосунок не пише лог | `/etc/init.d/S99motion_logger status`; параметри в `/etc/default/motion_logger` |
+| Застосунок не пише лог | `/etc/init.d/S99motion_logger status`; параметри в `/etc/default/motion_logger`; для не-root запуску: `tail /var/log/motion_logger.log` (рядки `cannot give group`, `does not exist`, `not found ... running as root`), `ls -l /dev/gpiochip0 /dev/ttyAMA2 /data`; перевірка від root: `MOTION_LOGGER_RUN_AS=root` |
 
 ## 7. Золота копія
 

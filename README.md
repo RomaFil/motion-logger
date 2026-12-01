@@ -100,6 +100,26 @@
   Програму запускає **наглядач**: якщо вона завершилась з помилкою (датчик зник, порт не відкрився, аварія), він
   запускає її знову через 2, 4, 8 … до 60 с; успішне завершення (`--replay` дограв) не перезапускається. `status`
   показує PID програми й наглядача.
+- **Користувач і права.** Програма `motion_logger` працює від службового користувача **`motionlog`** (uid/gid 500, без
+  пароля, shell і домашнього каталогу; `board/motion_logger/users.table`, `BR2_ROOTFS_USERS_TABLES` у defconfig), а не
+  від root. Від root лишаються `S99motion_logger` і його наглядач (потрібно для запису `sampling_frequency` у sysfs, зміни
+  власника вузлів і `/data`, PID-файлів у `/var/run`); `ps -o user,pid,args | grep motion_logger` показує наглядача від
+  root, а програму від `motionlog`. Права дає сам `S99motion_logger` перед кожним (пере)запуском:
+
+  | Що потрібно програмі | Як дається доступ |
+  |---|---|
+  | `/dev/gpiochip0` (світлодіоди GPIO22, 6, 27; кнопка GPIO17), `/dev/ttyAMA2` (GPS) | `chgrp motionlog` + `chmod 660` (вузли створює ядро: devtmpfs, `mdev` не запущений, за замовчуванням `root:root 0600`) |
+  | датчики MPU6050 і ADXL345 | sysfs IIO `/sys/bus/iio/devices/…`: атрибути читає будь-хто, окремих прав не потрібно; `/dev/spidev*` програма не відкриває, ADXL345 іде через IIO |
+  | лог `/data/motion.jsonl` (ротація 12 МБ × 3) | каталог `/data` і файли в ньому належать `motionlog`; каталоги `lost+found` і `wireguard` (ключі тунелю) лишаються root |
+  | вивід програми | відкриває наглядач (root) у `/var/log/motion_logger.log`, програма лише успадковує |
+
+  Запуск іде через `su -s /bin/sh motionlog -c 'exec …'` BusyBox (initgroups, setgid, setuid, exec без нового процесу).
+  Змінна **`MOTION_LOGGER_RUN_AS`** у `/etc/default/motion_logger` (за замовчуванням `motionlog`): `root` повертає
+  запуск від root без перезбирання образу (змінити рядок і `S99motion_logger restart`). Якщо
+  вказаного користувача нема в `/etc/passwd`, `S99motion_logger` пише причину в `/var/log/motion_logger.log` (і в stderr) і
+  запускає програму від root, щоб пристрій не перестав писати лог. Файли для `--replay` клади в `/data` або `/tmp`:
+  `/root` для `motionlog` закритий. SSH-вхід лише `root` (як і було); `motionlog` увійти не може. Це не пісочниця: root-SSH
+  і наглядач лишаються, а `NoNewPrivileges`, обмеження capabilities і seccomp не застосовано.
 - Watchdog: BusyBox `watchdog` (`S15watchdog`) раз на 5 с «гладить» апаратний таймер BCM2712; якщо система зависла,
   плата сама перезавантажиться приблизно за 15 с. Аварію самої програми ловить наглядач.
 - Час: `S49ntp` синхронізує годинник по мережі (BusyBox `ntpd`, сервер `pool.ntp.org`; інший: `NTP_SERVERS="..."` у
@@ -113,8 +133,8 @@
   Це список для **навчального** образу; у продуктовому `i2c-tools` і утиліти libgpiod прибирають.
 - Перевірка скриптів образу без плати:
 
-      sh board/motion_logger/tests/check_init_script.sh   # S99motion_logger, @ім'я датчиків, наглядач
-      sh board/motion_logger/tests/check_overlay.sh       # решта init.d, dropbear, розділ data
+      sh board/motion_logger/tests/check_init_script.sh   # S99motion_logger, @ім'я датчиків, наглядач, su motionlog, права
+      sh board/motion_logger/tests/check_overlay.sh       # решта init.d, dropbear, розділ data, розміри розділів, users.table
 
   `check_init_script.sh` у контейнері без справжнього init (PID 1 не прибирає зомбі) дає хибні FAIL на «процес
   зник»: там запускайте його під subreaper.
@@ -239,3 +259,8 @@ boot, стійкість до збоїв датчика й GPS-порту, ря�
 `52a63cb` (лише коментарі за правилом ментора про DTS) перевірено без плати. **Не перевірено на платі:** GPS-поля
 `utc`, `alt_m`, `course_deg`, `hdop` (модуль без фіксації), `--log-keep 3`, підбір порогів `IMPACT`/`FREE_FALL`
 за справжніми записами, 4 ядра на 100 % (Pi вимикається, ймовірно блок 15 Вт). Не злито в `main`: усі гілки цієї лінії.
+
+Гілка `feature/non-root-user` (від `feature/wireguard`): програма від `motionlog`, а не від root (розділ «Користувач і
+права» вище). Образ зібрано на VPS і перевірено без плати проти `8ee70d5` (розмітка, ядро, DTB, застосунок і решта
+скриптів збігаються, відрізняються `passwd`, `group`, `shadow`, `S99motion_logger`, `etc/default/motion_logger`); **на платі
+не перевірено**.
