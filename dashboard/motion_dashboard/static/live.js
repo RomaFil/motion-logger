@@ -25,6 +25,8 @@
     this.rate = [0, 0, 0]; this.tilt = 0; this.wmag = 0;
   };
   Fusion.prototype.push = function (s) {
+    // Час потоку пішов назад (плату перезапустили, t почався з нуля): старий хвіст графіка Z не належить новому запуску
+    if (this.t != null && s.t < this.t - 1) this.trace = [];
     var dt = this.t == null ? 0.03 : Math.max(0.005, Math.min(0.2, s.t - this.t));
     this.t = s.t; this.n++;
     var a = [s.ax, s.ay, s.az], w = [s.gx, s.gy, s.gz], cal = this.cal, M = cal && cal.matrix;
