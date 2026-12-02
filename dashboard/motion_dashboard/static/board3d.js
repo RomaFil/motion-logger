@@ -60,7 +60,7 @@
     var pose = { up: [0, 0, 1], yaw: 0, mat: null }, target = { up: [0, 0, 1], yaw: 0 };
     var leds = [false, false, false], w = 0, h = 0, dpr = 1, raf = 0, dirty = true;
     var viewYaw = 0, viewPitch = 1.0, dragging = null, still = false;   // камера прямо перед моделлю: «вправо» на екрані = твоє «вправо»
-    var geo = buildGeometry(0), zoom = 1, centre = 0.56;   // масштаб і висота центра сцени (частка висоти полотна)
+    var geo = buildGeometry(0), zoom = 1, centre = 0.56, fit = 1, cyAdj = 0;   // масштаб, висота центра сцени (частка висоти полотна), множник вміщення кільця і центр у пікселях
 
     function resize() {
       var r = canvas.getBoundingClientRect();
@@ -94,9 +94,27 @@
 
     function project(p, view) {
       var v = mul(view, p), d = 520, k = d / (d + v[1] + 120);
-      return [w / 2 + v[0] * k * scale(), h * centre - v[2] * k * scale(), v[1]];
+      return [w / 2 + v[0] * k * scale(), cyAdj - v[2] * k * scale(), v[1]];
     }
-    function scale() { return zoom * Math.min(w / 190, h / 140); }
+    function scale() { return zoom * fit * Math.min(w / 190, h / 140); }
+    /* Множник «вмістити кільце з підписами в полотно». Коли камеру нахилено майже зверху (перетягування мишею), кільце-компас
+       стає майже колом на всю висоту й виходило за край полотна: підпис «від тебе» чи «до тебе» не було видно. Рахуємо, наскільки
+       кільце (радіус 90 мм, там стоять підписи) виступає від центра сцени, і лише зменшуємо масштаб; збільшувати не збільшуємо. */
+    function ringFit(view) {
+      var cx = w / 2, cy = h * centre, up = 0, down = 0, side = 0, i, a, p;
+      fit = 1; cyAdj = cy;
+      for (i = 0; i < 72; i++) {
+        a = i / 72 * Math.PI * 2; p = project([Math.cos(a) * 90, Math.sin(a) * 90, -26], view);
+        up = Math.max(up, cy - p[1]); down = Math.max(down, p[1] - cy); side = Math.max(side, Math.abs(p[0] - cx));
+      }
+      var f = 1, padY = 16, padX = 34;   // запас на висоту й ширину підпису
+      var fits = cy - up >= padY && cy + down <= h - padY;
+      if (!fits) f = (h - 2 * padY) / (up + down);   // по висоті не вміщається: зсуваємо центр, а коли й так не вистачає, зменшуємо
+      if (side > 0) f = Math.min(f, (cx - padX) / side);
+      f = Math.max(0.35, Math.min(1, f));
+      if (!fits || f < 1) cyAdj = Math.max(padY + up * f, Math.min(h - padY - down * f, cy));   // центр так, щоб кільце лягло між відступами
+      return f;
+    }
 
     function drawPoly(pts, fill, stroke) {
       ctx.beginPath();
@@ -145,6 +163,7 @@
       ctx.clearRect(0, 0, w, h);
       var view = matmul(rotX(viewPitch), rotZ(viewYaw));   // камера дивиться вздовж +y після цього повороту
       var model = pose.mat || matmul(rotZ(pose.yaw * Math.PI / 180), tiltMatrix(pose.up));
+      fit = ringFit(view);
 
       // Кільце-компас на «землі»: показує поворот навколо вертикалі.
       var i, a, p, q;
