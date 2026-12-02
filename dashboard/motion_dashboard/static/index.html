@@ -102,8 +102,9 @@
         <label><input type="checkbox" id="map-moving" checked> Колір за рухом</label>
         <label><input type="checkbox" id="map-events" checked> Події на карті</label>
         <label><input type="checkbox" id="map-good" checked> Лише точні позиції (≥ 6 супутників, hdop ≤ 3)</label>
-        <label><input type="checkbox" id="map-bad"> Показати підозрілі точки</label>
+        <label><input type="checkbox" id="map-bad" checked> Показати підозрілі точки (хибна позиція, червоним)</label>
       </div>
+      <p class="gps-sats" id="map-sats" aria-live="polite"></p>
       <div id="map" aria-label="Карта з позиціями GPS"></div>
       <p class="note" id="map-note"></p>
       <details class="raw-details"><summary>Таблиця позицій</summary>

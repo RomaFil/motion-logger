@@ -226,13 +226,24 @@
     map = L.map("map").setView([50.45, 30.52], 5);
     L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "&copy; OpenStreetMap" }).addTo(map);
     layers.valid = L.layerGroup().addTo(map); layers.bad = L.layerGroup().addTo(map); layers.events = L.layerGroup().addTo(map);
-    ["map-moving", "map-events", "map-bad", "map-good"].forEach(function (id) { $(id).addEventListener("change", function () { pollMap(); }); });
+    ["map-moving", "map-events", "map-bad", "map-good"].forEach(function (id) { $(id).addEventListener("change", function () { if (id === "map-bad") mapFitted = false; pollMap(); }); });
   }
   function pollMap() {
     if (tab !== "map") return Promise.resolve();
     return getJSON("/api/series").then(function (s) { renderMap(s); }).catch(function () {});
   }
   function fmtLL(v) { return v == null ? "—" : v.toFixed(5); }
+  // Скільки супутників бачить модуль зараз: за останнім рядком GPS, навіть коли позиції нема або вона підозріла (на «Зараз» усе як було)
+  function renderMapSats() {
+    var el = $("map-sats"), gp = snap && snap.gps_row_last, last = snap && snap.gps_last;
+    if (!el) return;
+    clear(el);
+    if (!gp) { el.appendChild(h("span", { text: "Супутники: даних ще нема (модуль мовчить або запис без --gps)." })); return; }
+    var n = gp.sats == null ? 0 : gp.sats, state = !gp.fix ? "позиції нема, для неї треба ≥ 4" : (last && last.suspicious ? "позиція є, але підозріла" : "позиція достовірна");
+    el.appendChild(h("span", { text: "Супутників у видимості: " }));
+    el.appendChild(h("strong", { text: String(n) }));
+    el.appendChild(h("span", { text: " · " + state }));
+  }
   function renderMap(s) {
     var gps = s.gps, bad = gps.filter(function (p) { return p.suspicious; });
     var trusted = gps.filter(function (p) { return !p.suspicious; }), strict = $("map-good").checked;
@@ -255,14 +266,29 @@
         L.circleMarker([e.lat, e.lon], { radius: 7, color: c, fillColor: c, fillOpacity: .85, weight: 2 })
           .bindTooltip((U.EVENT_NAMES[e.event] || e.event) + " · " + clock(e.t_ms)).addTo(layers.events);
       });
-      if ($("map-bad").checked) bad.forEach(function (p) {
-        L.circleMarker([p.lat, p.lon], { radius: 6, color: "#c8433a", fill: false, dashArray: "3 3", weight: 2 }).bindTooltip("Підозріла: " + p.reasons.map(function (r) { return REASONS[r] || r; }).join("; ")).addTo(layers.bad);
-      });
+      // Підозрілі позиції (хибні: поза регіоном, чужий час, стрибок): модуль працює, тож показуємо їх червоним пунктиром, щоб було видно, що GPS живий
+      var badWhy = function (p) { return p.reasons.map(function (r) { return REASONS[r] || r; }).join("; "); };
+      if ($("map-bad").checked && bad.length) {
+        var brun = [], bprev = null;
+        var bflush = function () { if (brun.length > 1) L.polyline(brun, { color: "#c8433a", weight: 2, dashArray: "6 6" }).addTo(layers.bad); brun = []; };
+        bad.forEach(function (p) { if (bprev && p.t_ms - bprev.t_ms > 10000) bflush(); brun.push([p.lat, p.lon]); bprev = p; });
+        bflush();
+        bad.slice(-60).forEach(function (p) {
+          L.circleMarker([p.lat, p.lon], { radius: 4, color: "#c8433a", fill: false, weight: 1.5 }).bindTooltip("Підозріла · " + clock(p.t_ms) + " · " + badWhy(p)).addTo(layers.bad);
+        });
+        var lb = bad[bad.length - 1];
+        L.circleMarker([lb.lat, lb.lon], { radius: 8, color: "#121a27", fillColor: "#c8433a", fillOpacity: 1, weight: 3 })
+          .bindTooltip("Остання позиція (підозріла): " + fmtLL(lb.lat) + ", " + fmtLL(lb.lon) + " · " + (lb.sats == null ? "?" : lb.sats) + " супутн. · " + badWhy(lb)).addTo(layers.bad);
+      }
       map.invalidateSize();
-      if (valid.length && !mapFitted) { map.fitBounds(L.latLngBounds(valid.map(function (p) { return [p.lat, p.lon]; })).pad(.3), { maxZoom: 18 }); mapFitted = true; }
+      // Кадр: за достовірними точками, а коли їх нема, за підозрілими (інакше хибна позиція лишилась би за межами видимої карти)
+      var fitPts = valid.length ? valid : ($("map-bad").checked ? bad : []);
+      if (fitPts.length && !mapFitted) { map.fitBounds(L.latLngBounds(fitPts.map(function (p) { return [p.lat, p.lon]; })).pad(.3), { maxZoom: 18 }); mapFitted = true; }
     }
-    note.textContent = !gps.length ? "Позицій з фіксацією ще нема." :
-      valid.length + " точок на карті" + (strict && trusted.length > valid.length ? " (ще " + (trusted.length - valid.length) + " неточних сховано прапорцем вище)" : "") + ". Помаранчева лінія: плата рухалась, синя: стояла" + (bad.length ? "; " + bad.length + " підозрілих (їх можна показати прапорцем вище)." : ".");
+    var showBad = $("map-bad").checked;
+    note.textContent = !gps.length ? "Позицій з фіксацією ще нема (на карті з'являються лише точки, де модуль GPS знайшов супутники)." :
+      valid.length + " точок на карті" + (strict && trusted.length > valid.length ? " (ще " + (trusted.length - valid.length) + " неточних сховано прапорцем вище)" : "") + ". Помаранчева лінія: плата рухалась, синя: стояла" +
+      (bad.length ? (showBad ? "; червоний пунктир: " + bad.length + " підозрілих позицій. Модуль GPS працює, але позиція хибна (" + badWhy(bad[bad.length - 1]) + ")." : "; " + bad.length + " підозрілих (їх можна показати прапорцем вище).") : ".");
     var body = $("gps-table").querySelector("tbody"); clear(body);
     gps.slice(-8).reverse().forEach(function (p) {
       body.appendChild(h("tr", { "class": p.suspicious ? "suspicious" : "" }, h("td", { text: "№" + p.boot + " · " + clock(p.t_ms) }), h("td", { text: fmtLL(p.lat) }), h("td", { text: fmtLL(p.lon) }),
@@ -496,7 +522,7 @@
   }
 
   // ---------------------------------------------------------------------------------- цикл опитування
-  function renderState() { syncLive(); if (tab === "calib") renderCalib(); if (tab === "control" && snap && !Control.ready) Control.activate(); renderConn(); renderNow(); if (tab === "events") renderEvents(); if (tab === "raw") renderCounters(); }
+  function renderState() { syncLive(); if (tab === "calib") renderCalib(); if (tab === "control" && snap && !Control.ready) Control.activate(); renderConn(); renderNow(); if (tab === "events") renderEvents(); if (tab === "raw") renderCounters(); if (tab === "map") renderMapSats(); }
   var busyPoll = false, tick = 0;
   function poll() {
     if (busyPoll || document.hidden) return;

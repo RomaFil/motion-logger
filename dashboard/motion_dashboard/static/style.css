@@ -29,6 +29,8 @@ p { margin: 0 0 .6rem; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
 [hidden] { display: none !important; }
 .note { color: var(--muted); font-size: .88rem; max-width: 70ch; }
+.gps-sats { margin: .4rem 0; font-size: .95rem; }
+.gps-sats strong { font-size: 1.15rem; }
 .lead { color: var(--muted); max-width: 70ch; margin-bottom: 1.2rem; }
 
 /* --- каркас: ліва колонка навігації, праворуч розділ --- */
