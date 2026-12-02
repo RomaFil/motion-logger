@@ -98,6 +98,7 @@ struct log_writer_stats {
 	size_t gyro;	  /**< з них скільки рядків гіроскопа */
 	size_t gps;	  /**< з них скільки рядків GPS */
 	size_t impacts;	  /**< з них скільки рядків FREE_FALL і IMPACT (входять і в events) */
+	size_t ui;	  /**< з них скільки рядків-подій другої кнопки (MARK і SHUTDOWN) */
 	size_t failed;	  /**< скільки записів не вдалося обробити чи записати */
 	size_t paused;	  /**< скільки записів відкинуто, поки запис був на паузі (не помилка) */
 	size_t rotations; /**< скільки разів лог-файл ротувався */
@@ -128,6 +129,7 @@ struct log_writer {
 	int64_t last_gyro_ms; /**< мітка часу останнього записаного рядка gyro */
 	bool gyro_seen;	      /**< чи писали вже рядок gyro */
 	bool aux_seen;	      /**< чи писали вже рядок accel2 */
+	unsigned int marks;   /**< скільки позначок записано (порядковий номер наступної) */
 	int fd;
 	int raw_fd; /**< файл сирих відліків, або -1 */
 	char path[LOG_WRITER_PATH_SIZE];
@@ -181,6 +183,17 @@ int log_writer_format_event(char *out, size_t size, int64_t timestamp_ms, enum m
  */
 int log_writer_format_impact(char *out, size_t size, int64_t timestamp_ms,
 			     const struct impact_event *event);
+
+/**
+ * @brief Складає рядок події другої кнопки: MARK (з порядковим номером) чи SHUTDOWN.
+ *
+ * @param kind   SAMPLE_UI_MARK чи SAMPLE_UI_SHUTDOWN
+ * @param number порядковий номер позначки (для SHUTDOWN не використовується)
+ * @return довжина рядка без завершального нуля; -EINVAL, якщо out NULL чи kind невідомий;
+ *         -ENOSPC, якщо рядок не влізає в size
+ */
+int log_writer_format_ui(char *out, size_t size, int64_t timestamp_ms, int kind,
+			 unsigned int number);
 
 /**
  * @brief Складає рядок-підсумок секунди основного акселерометра.

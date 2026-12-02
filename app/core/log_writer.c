@@ -32,6 +32,7 @@
 #define ACCEL2_SOURCE_NAME "accel2"
 #define GYRO_SOURCE_NAME "gyro"
 #define GPS_SOURCE_NAME "gps"
+#define UI_SOURCE_NAME "ui"
 
 /* Додатковий акселерометр пишемо не частіше за цей інтервал: 100 відліків на секунду в лог не
  * потрібні. */
@@ -60,6 +61,7 @@ static void write_aux_sample(struct log_writer *lw, const struct sample *item);
 static void write_impact_events(struct log_writer *lw, const struct sample *item);
 static void write_gps_sample(struct log_writer *lw, const struct sample *item);
 static void write_gyro_sample(struct log_writer *lw, const struct sample *item);
+static void write_ui_sample(struct log_writer *lw, const struct sample *item);
 static void write_line(struct log_writer *lw, const char *line, int length);
 static void write_open_marker(struct log_writer *lw);
 static int open_log(struct log_writer *lw);
@@ -110,6 +112,33 @@ int log_writer_format_event(char *out, size_t size, int64_t timestamp_ms, enum m
 
 	length = snprintf(out, size, "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"event\":\"%s\"}\n",
 			  timestamp_ms, ACCEL_SOURCE_NAME, name);
+	if (length < 0 || (size_t)length >= size) {
+		return -ENOSPC;
+	}
+
+	return length;
+}
+
+int log_writer_format_ui(char *out, size_t size, int64_t timestamp_ms, int kind,
+			 unsigned int number)
+{
+	int length;
+
+	if (out == NULL) {
+		return -EINVAL;
+	}
+	if (kind == SAMPLE_UI_MARK) {
+		length = snprintf(out, size,
+				  "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"event\":\"MARK\","
+				  "\"n\":%u}\n",
+				  timestamp_ms, UI_SOURCE_NAME, number);
+	} else if (kind == SAMPLE_UI_SHUTDOWN) {
+		length = snprintf(out, size,
+				  "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"event\":\"SHUTDOWN\"}\n",
+				  timestamp_ms, UI_SOURCE_NAME);
+	} else {
+		return -EINVAL;
+	}
 	if (length < 0 || (size_t)length >= size) {
 		return -ENOSPC;
 	}
@@ -543,6 +572,10 @@ static void *run_writer_thread(void *argument)
  */
 static void handle_sample(struct log_writer *lw, const struct sample *item)
 {
+	if (item->source == SAMPLE_SOURCE_UI) {
+		write_ui_sample(lw, item); /* сама вирішує, що робити на паузі */
+		return;
+	}
 	if (atomic_load(&lw->paused)) {
 		lw->stats.paused++;
 		return;
@@ -680,6 +713,31 @@ static void write_gyro_sample(struct log_writer *lw, const struct sample *item)
 		lw->stats.gyro++;
 		lw->gyro_seen = true;
 		lw->last_gyro_ms = item->time_ms;
+	}
+}
+
+/*
+ * Подія другої кнопки. Позначка на паузі відкидається (запису нема, ставити її нікуди), а
+ * вимкнення пишемо завжди: після нього лог має чесно закінчуватись.
+ */
+static void write_ui_sample(struct log_writer *lw, const struct sample *item)
+{
+	char line[LOG_WRITER_LINE_SIZE];
+	int length;
+
+	if (item->value == SAMPLE_UI_MARK && atomic_load(&lw->paused)) {
+		lw->stats.paused++;
+		return;
+	}
+	length = log_writer_format_ui(line, sizeof(line), item->time_ms, item->value,
+				      item->value == SAMPLE_UI_MARK ? lw->marks + 1 : 0);
+	write_line(lw, line, length);
+	if (length >= 0) {
+		if (item->value == SAMPLE_UI_MARK) {
+			lw->marks++;
+		}
+		lw->stats.events++;
+		lw->stats.ui++;
 	}
 }
 

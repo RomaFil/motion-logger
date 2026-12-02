@@ -26,6 +26,9 @@
  * GPIOD=1), наприклад gpiochip0: світить 1 до першого руху, 2 під час руху, 3 після зупинки, на
  * паузі всі три; потребує --log. До нього --ui-no-button (лише світлодіоди) чи
  * --ui-button-active-low (кнопка дає 0 при натисканні)
+ *                        Друга кнопка (SW2, GPIO13) вмикається разом з першою: коротке натискання
+ * ставить у лог позначку MARK, утримання 3 с коректно закінчує програму з кодом 42
+ * (EXIT_SHUTDOWN_REQUESTED), а скрипт автозапуску вимикає плату. --ui-no-button2 її не вмикає
  *
  * Без жодного джерела програма нічого не читає й одразу завершується успішно: так її запускає
  * скрипт автозапуску образу, коли в /etc/default/motion_logger параметрів нема.
@@ -47,9 +50,11 @@
 #include <string.h>
 #include <unistd.h>
 
+#include "button2_controller.h"
 #include "csv_player.h"
 #include "gps_reader.h"
 #include "iio_accel.h"
+#include "io_util.h"
 #include "log_writer.h"
 #include "ring_buffer.h"
 #include "sample_reader.h"
@@ -61,8 +66,12 @@
 #endif
 
 #define BUFFER_CAPACITY 4096
-/* Найбільше задач одночасно: основний акселерометр, --iio-aux, --iio-gyro, --gps і --ui-gpio. */
-#define MAX_TASKS 5
+/* Найбільше задач одночасно: основний акселерометр, --iio-aux, --iio-gyro, --gps і --ui-gpio
+ * (потік першої кнопки й потік другої). */
+#define MAX_TASKS 6
+
+/* Код виходу, яким програма просить скрипт автозапуску вимкнути плату (довге натискання SW2). */
+#define EXIT_SHUTDOWN_REQUESTED 42
 
 #define STDIN_OPTION "--stdin"
 #define REPLAY_OPTION "--replay"
@@ -79,6 +88,7 @@
 #define DUMP_RAW_OPTION "--dump-raw"
 #define UI_GPIO_OPTION "--ui-gpio"
 #define UI_NO_BUTTON_OPTION "--ui-no-button"
+#define UI_NO_BUTTON2_OPTION "--ui-no-button2"
 #define UI_ACTIVE_LOW_OPTION "--ui-button-active-low"
 
 #define REALTIME_SPEED 1.0
@@ -88,6 +98,11 @@
 #define MAX_LOG_MB 100000
 #define BYTES_PER_MB (1024ULL * 1024ULL)
 #define IIO_PATH_SIZE 256
+
+/* Що потрібно гачкам другої кнопки: буфер, куди йдуть її події. */
+struct button2_context {
+	struct ring_buffer *buffer;
+};
 
 /* Параметри запуску, розібрані з командного рядка. */
 struct options {
@@ -109,6 +124,7 @@ struct options {
 	char iio_gyro_resolved[IIO_PATH_SIZE]; /* те саме для --iio-gyro */
 	const char *ui_chip; /* мікросхема GPIO для кнопки й світлодіодів, або NULL */
 	bool ui_no_button;   /* лише світлодіоди, кнопки нема */
+	bool ui_no_button2;  /* друга кнопка (позначка й вимкнення) не вмикається */
 	bool ui_active_low;  /* кнопка дає 0 при натисканні, а не 1 */
 };
 
@@ -129,7 +145,8 @@ struct task {
 	enum sample_source source; /* яким джерелом позначати записи датчика */
 	const unsigned long
 	    *line_number; /* номер рядка CSV для повідомлення про помилку, або NULL */
-	struct ui_controller *ui_controller; /* кнопка й світлодіод, або NULL */
+	struct ui_controller *ui_controller;	       /* кнопка й світлодіод, або NULL */
+	struct button2_controller *button2_controller; /* друга кнопка, або NULL */
 	pthread_t thread;
 	bool started;
 	int result;
@@ -138,6 +155,8 @@ struct task {
 
 /* Стає 1, коли користувач натиснув Ctrl+C або init просить зупинитись (SIGTERM). */
 static volatile sig_atomic_t stop_requested;
+/* Стає 1, коли довге натискання другої кнопки просить вимкнути плату (разом зі stop_requested). */
+static volatile sig_atomic_t shutdown_requested;
 
 static int parse_options(int argc, char **argv, struct options *options);
 static int parse_speed(const char *text, double *speed);
@@ -155,8 +174,11 @@ static int run_sensor_task(struct task *task);
 static int run_gps_task(struct task *task);
 #ifdef HAVE_GPIOD
 static int run_ui_task(struct task *task);
+static int run_button2_task(struct task *task);
 static void ui_set_recording(void *context, bool recording);
 static bool ui_is_moving(void *context);
+static void button2_mark(void *context);
+static void button2_shutdown(void *context);
 #endif
 
 int main(int argc, char **argv)
@@ -235,6 +257,9 @@ int main(int argc, char **argv)
 
 cleanup:
 	ring_buffer_destroy(&buffer);
+	if (result >= 0 && shutdown_requested) {
+		return EXIT_SHUTDOWN_REQUESTED; /* лог дописано: скрипт автозапуску вимкне плату */
+	}
 	return result < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
@@ -308,6 +333,8 @@ static int parse_options(int argc, char **argv, struct options *options)
 			options->ui_no_button = true;
 		} else if (strcmp(argv[i], UI_ACTIVE_LOW_OPTION) == 0) {
 			options->ui_active_low = true;
+		} else if (strcmp(argv[i], UI_NO_BUTTON2_OPTION) == 0) {
+			options->ui_no_button2 = true;
 		} else {
 			return -EINVAL;
 		}
@@ -337,7 +364,8 @@ static int parse_options(int argc, char **argv, struct options *options)
 	if (options->raw_path != NULL && options->log_path == NULL) {
 		return -EINVAL; /* сирі відліки пише той самий записувач, що й лог */
 	}
-	if ((options->ui_active_low || options->ui_no_button) && options->ui_chip == NULL) {
+	if ((options->ui_active_low || options->ui_no_button || options->ui_no_button2) &&
+	    options->ui_chip == NULL) {
 		return -EINVAL;
 	}
 	if (options->ui_active_low && options->ui_no_button) {
@@ -422,11 +450,11 @@ static void print_usage(const char *program)
 	fprintf(stderr,
 		"usage: %s [%s | %s file [%s factor] | %s dir|name [%s hz]] [%s dir|name] "
 		"[%s dir|name] [%s port [%s baud]] [%s file [%s mb [%s n]] [%s file] "
-		"[%s chip [%s | %s]]]\n",
+		"[%s chip [%s | %s] [%s]]]\n",
 		program, STDIN_OPTION, REPLAY_OPTION, SPEED_OPTION, IIO_OPTION, IIO_RATE_OPTION,
 		IIO_AUX_OPTION, IIO_GYRO_OPTION, GPS_OPTION, GPS_BAUD_OPTION, LOG_OPTION,
 		LOG_MAX_MB_OPTION, LOG_KEEP_OPTION, DUMP_RAW_OPTION, UI_GPIO_OPTION,
-		UI_NO_BUTTON_OPTION, UI_ACTIVE_LOW_OPTION);
+		UI_NO_BUTTON_OPTION, UI_ACTIVE_LOW_OPTION, UI_NO_BUTTON2_OPTION);
 }
 
 static bool has_any_source(const struct options *options)
@@ -468,6 +496,8 @@ static int run_sources(const struct options *options, struct ring_buffer *buffer
 	struct iio_accel aux_iio;
 #ifdef HAVE_GPIOD
 	struct ui_controller ui_control;
+	struct button2_controller button2_control;
+	struct button2_context button2_context = {.buffer = buffer};
 	struct gpiod_ui ui_driver;
 	bool ui_open = false;
 #endif
@@ -572,7 +602,12 @@ static int run_sources(const struct options *options, struct ring_buffer *buffer
 					 .is_moving = ui_is_moving,
 					 .context = writer};
 
+		struct button2_hooks button2_hooks = {.mark = button2_mark,
+						      .shutdown = button2_shutdown,
+						      .context = &button2_context};
+
 		ui_config.use_button = !options->ui_no_button;
+		ui_config.use_button2 = !options->ui_no_button2;
 		ui_config.button_active_high = !options->ui_active_low;
 		result = gpiod_ui_open(&ui_driver, &ui_config);
 		if (result < 0) {
@@ -586,6 +621,13 @@ static int run_sources(const struct options *options, struct ring_buffer *buffer
 		tasks[count].run = run_ui_task;
 		tasks[count].ui_controller = &ui_control;
 		count++;
+		if (ui_config.use_button && ui_config.use_button2) {
+			button2_controller_init(&button2_control, &ui_driver.base, &button2_hooks);
+			tasks[count].name = "ui-button2";
+			tasks[count].run = run_button2_task;
+			tasks[count].button2_controller = &button2_control;
+			count++;
+		}
 #else
 		(void)writer; /* кнопці потрібен лише збір із GPIOD=1 */
 		fprintf(stderr, "motion_logger: %s needs a build with GPIOD=1\n", UI_GPIO_OPTION);
@@ -703,6 +745,36 @@ static bool ui_is_moving(void *context) { return log_writer_is_moving(context); 
 static int run_ui_task(struct task *task)
 {
 	return ui_controller_run(task->ui_controller, &stop_requested);
+}
+
+static int run_button2_task(struct task *task)
+{
+	return button2_controller_run(task->button2_controller, &stop_requested);
+}
+
+/* Кладе подію другої кнопки в той самий буфер, що й датчики: запис у лог робить потік-записувач. */
+static void push_ui_event(const struct button2_context *context, int kind)
+{
+	struct sample item = {.source = SAMPLE_SOURCE_UI, .time_ms = monotonic_ms(), .value = kind};
+
+	if (ring_buffer_push(context->buffer, &item) < 0) {
+		fprintf(stderr, "motion_logger: button event %d lost: buffer is full\n", kind);
+	}
+}
+
+/* Коротке натискання: позначка в лозі (на паузі записувач її відкине). */
+static void button2_mark(void *context) { push_ui_event(context, SAMPLE_UI_MARK); }
+
+/*
+ * Довге натискання: подія SHUTDOWN у лог і звичайна зупинка програми (джерела закінчують, записувач
+ * дописує буфер і робить fdatasync). Далі main повертає EXIT_SHUTDOWN_REQUESTED, а скрипт
+ * автозапуску вимикає плату.
+ */
+static void button2_shutdown(void *context)
+{
+	push_ui_event(context, SAMPLE_UI_SHUTDOWN);
+	shutdown_requested = 1;
+	stop_requested = 1;
 }
 #endif /* HAVE_GPIOD */
 

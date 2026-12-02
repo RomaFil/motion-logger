@@ -22,12 +22,15 @@
  * контакту при відпусканні не перемикає паузу. Без кнопки (`use_button = false`) wait_press просто
  * чекає заданий час.
  *
- * Драйвер компілюється лише з GPIOD=1 (див. Makefile). Не потокобезпечний: ним користується
- * один потік контролера.
+ * Друга кнопка (SW2, GPIO13, той самий рівень «натиснуто», що й перша): wait_button2 віддає її
+ * рівень, а set_overlay на час утримання чи спалаху показує на світлодіодах підказку замість етапу
+ * руху. Показ етапу й накладка захищені мьютексом: ними користуються два потоки. Решта функцій
+ * не потокобезпечна: wait_press викликає лише потік першої кнопки, wait_button2 лише потік другої.
  */
 #ifndef GPIOD_UI_H
 #define GPIOD_UI_H
 
+#include <pthread.h>
 #include <stdbool.h>
 
 #include "button_filter.h"
@@ -38,6 +41,7 @@
 #define GPIOD_UI_BUTTON_SETTLE_MS 30
 
 #define GPIOD_UI_DEFAULT_BUTTON_LINE 17
+#define GPIOD_UI_DEFAULT_BUTTON2_LINE 13 /* SW2: позначка й вимкнення */
 #define GPIOD_UI_DEFAULT_BEFORE_LINE 22
 #define GPIOD_UI_DEFAULT_MOVING_LINE 6
 #define GPIOD_UI_DEFAULT_AFTER_LINE 27
@@ -46,13 +50,15 @@
 
 /** @brief Опис підключення. */
 struct gpiod_ui_config {
-	const char *chip;	  /**< ім'я чи шлях: "gpiochip0", "/dev/gpiochip0" */
-	bool use_button;	  /**< чи є кнопка */
-	unsigned int button_line; /**< номер лінії кнопки */
-	unsigned int before_line; /**< світлодіод 1: до руху */
-	unsigned int moving_line; /**< світлодіод 2: рух */
-	unsigned int after_line;  /**< світлодіод 3: після зупинки */
-	bool button_active_high;  /**< true: натисканню відповідає зростання напруги */
+	const char *chip;	   /**< ім'я чи шлях: "gpiochip0", "/dev/gpiochip0" */
+	bool use_button;	   /**< чи є кнопка */
+	unsigned int button_line;  /**< номер лінії кнопки */
+	bool use_button2;	   /**< чи є друга кнопка (потребує use_button) */
+	unsigned int button2_line; /**< номер лінії другої кнопки */
+	unsigned int before_line;  /**< світлодіод 1: до руху */
+	unsigned int moving_line;  /**< світлодіод 2: рух */
+	unsigned int after_line;   /**< світлодіод 3: після зупинки */
+	bool button_active_high;   /**< true: натисканню відповідає зростання напруги */
 };
 
 /** @brief Структуру, що описує дефолтні лінії нашої плати, для мікросхеми chip. */
@@ -66,9 +72,16 @@ struct gpiod_ui {
 	struct ui_io base; /**< ПЕРШЕ поле: покажчик на нього це покажчик на драйвер */
 	struct gpiod_chip *chip;
 	struct gpiod_line *button;		    /**< або NULL, якщо кнопки нема */
+	struct gpiod_line *button2;		    /**< друга кнопка, або NULL */
 	bool button_active_high;		    /**< рівень лінії, що означає «натиснуто» */
 	struct button_filter button_filter;	    /**< перехід «відпущено → натиснуто» */
 	struct gpiod_line *led[GPIOD_UI_LED_COUNT]; /**< за номером етапу: до, рух, після */
+	/* Світлодіодами керують два потоки: контролер етапів (show) і друга кнопка (set_overlay).
+	 */
+	pthread_mutex_t led_lock;
+	int overlay;		/**< маска накладки або -1: накладки нема */
+	enum ui_view last_view; /**< останній показаний етап (під накладкою) */
+	bool last_view_valid;	/**< чи вже показували етап */
 };
 
 /**

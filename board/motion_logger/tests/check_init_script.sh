@@ -82,7 +82,10 @@ EOF
 # Перший падає одразу (код 1), другий завершується успішно (код 0); обидва рахують запуски.
 printf '#!/bin/sh\necho run >>"$0.runs"\nexit 1\n' >"$WORK/crasher"
 printf '#!/bin/sh\necho run >>"$0.runs"\nexit 0\n' >"$WORK/oneshot"
-chmod +x "$WORK/good" "$WORK/stubborn" "$WORK/crasher" "$WORK/oneshot"
+# Третій просить вимкнути плату (код 42, як довге натискання SW2); «poweroff» (підміна в PATH, як su) лише лишає слід у poweroff.calls.
+printf '#!/bin/sh\necho run >>"$0.runs"\nexit 42\n' >"$WORK/shutdowner"
+printf '#!/bin/sh\necho called >>"%s/poweroff.calls"\n' "$WORK" >"$WORK/bin/poweroff"
+chmod +x "$WORK/good" "$WORK/stubborn" "$WORK/crasher" "$WORK/oneshot" "$WORK/shutdowner" "$WORK/bin/poweroff"
 
 # Копія скрипта служби з підміненими шляхами та коротшим тайм-аутом.
 make_script() {
@@ -176,6 +179,54 @@ sleep 3
 check "запуск рівно один" test "$(wc -l <"$WORK/oneshot.runs")" -eq 1
 check "status після успішного завершення = 3" rc 3 "$WORK/S99" status
 "$WORK/S99" stop >/dev/null 2>&1
+
+echo "S99motion_logger: код 42 (довге натискання SW2) вимикає плату, а не перезапускає програму"
+make_script "$WORK/shutdowner"
+rm -f "$WORK/shutdowner.runs" "$WORK/poweroff.calls" "$WORK/test.log"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 3
+check "програма запущена рівно один раз (не перезапускається)" test "$(wc -l <"$WORK/shutdowner.runs")" -eq 1
+check "команду вимкнення викликано рівно раз" test "$(wc -l <"$WORK/poweroff.calls")" -eq 1
+check "причину записано в журнал" grep -q "shutdown requested" "$WORK/test.log"
+check "status після вимкнення = 3" rc 3 "$WORK/S99" status
+"$WORK/S99" stop >/dev/null 2>&1
+echo "S99motion_logger: звичайна аварія й успіх не вимикають плату"
+make_script "$WORK/crasher"
+rm -f "$WORK/crasher.runs" "$WORK/poweroff.calls"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 3
+"$WORK/S99" stop >/dev/null 2>&1
+check "код 1 не викликає вимкнення" test ! -e "$WORK/poweroff.calls"
+make_script "$WORK/oneshot"
+rm -f "$WORK/oneshot.runs"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 2
+"$WORK/S99" stop >/dev/null 2>&1
+check "код 0 не викликає вимкнення" test ! -e "$WORK/poweroff.calls"
+make_script "$WORK/good"
+rm -f "$WORK/poweroff.calls"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 1
+"$WORK/S99" stop >/dev/null 2>&1
+check "зупинка службою (stop) живої програми не викликає вимкнення" test ! -e "$WORK/poweroff.calls"
+check "SHUTDOWN_CODE=42 і POWEROFF_CMD=poweroff за замовчуванням" sh -c "grep -qx 'SHUTDOWN_CODE=42' '$SCRIPT' && grep -qx 'POWEROFF_CMD=poweroff' '$SCRIPT'"
+echo "S99motion_logger: код 42 крізь su (motionlog) і без нього (MOTION_LOGGER_RUN_AS=root)"
+make_script "$WORK/shutdowner"
+rm -f "$WORK/shutdowner.runs" "$WORK/poweroff.calls" "$WORK/su.log"
+printf 'MOTION_LOGGER_RUN_AS=motionlog\n' >"$WORK/default"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 3
+check "motionlog: програму запущено через su" grep -qx motionlog "$WORK/su.log"
+check "motionlog: код 42 дійшов до наглядача, poweroff викликано раз" test "$(wc -l <"$WORK/poweroff.calls")" -eq 1
+"$WORK/S99" stop >/dev/null 2>&1
+rm -f "$WORK/shutdowner.runs" "$WORK/poweroff.calls" "$WORK/su.log"
+printf 'MOTION_LOGGER_RUN_AS=root\n' >"$WORK/default"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 3
+check "root: su не викликався" test ! -e "$WORK/su.log"
+check "root: код 42 теж вимикає, poweroff викликано раз" test "$(wc -l <"$WORK/poweroff.calls")" -eq 1
+"$WORK/S99" stop >/dev/null 2>&1
+rm -f "$WORK/default"
 
 echo "S99motion_logger: параметри з /etc/default"
 make_script "$WORK/good"
