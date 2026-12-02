@@ -53,7 +53,10 @@ EOF
 # Перший падає одразу (код 1), другий завершується успішно (код 0); обидва рахують запуски.
 printf '#!/bin/sh\necho run >>"$0.runs"\nexit 1\n' >"$WORK/crasher"
 printf '#!/bin/sh\necho run >>"$0.runs"\nexit 0\n' >"$WORK/oneshot"
-chmod +x "$WORK/good" "$WORK/stubborn" "$WORK/crasher" "$WORK/oneshot"
+# Третій просить вимкнути плату (код 42, як довге натискання SW2); «poweroff» лише лишає слід.
+printf '#!/bin/sh\necho run >>"$0.runs"\nexit 42\n' >"$WORK/shutdowner"
+printf '#!/bin/sh\necho called >>"$0.calls"\n' >"$WORK/poweroff"
+chmod +x "$WORK/good" "$WORK/stubborn" "$WORK/crasher" "$WORK/oneshot" "$WORK/shutdowner" "$WORK/poweroff"
 
 # Копія скрипта служби з підміненими шляхами та коротшим тайм-аутом.
 make_script() {
@@ -68,6 +71,7 @@ make_script() {
 		-e "s|^STOP_TIMEOUT=.*|STOP_TIMEOUT=1|" \
 		-e "s|^IIO_ROOT=.*|IIO_ROOT=$WORK/iio|" \
 		-e "s|^IIO_WAIT=.*|IIO_WAIT=1|" \
+		-e "s|^POWEROFF_CMD=.*|POWEROFF_CMD=$WORK/poweroff|" \
 		-e "s|/etc/default/\$NAME|$WORK/default|g" \
 		"$SCRIPT" >"$WORK/S99"
 	chmod +x "$WORK/S99"
@@ -144,6 +148,31 @@ sleep 3
 check "запуск рівно один" test "$(wc -l <"$WORK/oneshot.runs")" -eq 1
 check "status після успішного завершення = 3" rc 3 "$WORK/S99" status
 "$WORK/S99" stop >/dev/null 2>&1
+
+echo "S99motion_logger: код 42 (довге натискання SW2) вимикає плату, а не перезапускає програму"
+make_script "$WORK/shutdowner"
+rm -f "$WORK/shutdowner.runs" "$WORK/poweroff.calls" "$WORK/test.log"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 3
+check "програма запущена рівно один раз (не перезапускається)" test "$(wc -l <"$WORK/shutdowner.runs")" -eq 1
+check "команду вимкнення викликано рівно раз" test "$(wc -l <"$WORK/poweroff.calls")" -eq 1
+check "причину записано в журнал" grep -q "shutdown requested" "$WORK/test.log"
+check "status після вимкнення = 3" rc 3 "$WORK/S99" status
+"$WORK/S99" stop >/dev/null 2>&1
+echo "S99motion_logger: звичайна аварія й успіх не вимикають плату"
+make_script "$WORK/crasher"
+rm -f "$WORK/crasher.runs" "$WORK/poweroff.calls"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 3
+"$WORK/S99" stop >/dev/null 2>&1
+check "код 1 не викликає вимкнення" test ! -e "$WORK/poweroff.calls"
+make_script "$WORK/oneshot"
+rm -f "$WORK/oneshot.runs"
+"$WORK/S99" start >/dev/null 2>&1
+sleep 2
+"$WORK/S99" stop >/dev/null 2>&1
+check "код 0 не викликає вимкнення" test ! -e "$WORK/poweroff.calls"
+check "зупинка службою (stop) не викликає вимкнення" test ! -e "$WORK/poweroff.calls"
 
 echo "S99motion_logger: параметри з /etc/default"
 make_script "$WORK/good"

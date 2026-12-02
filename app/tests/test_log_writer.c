@@ -1152,6 +1152,124 @@ static void test_fall_and_impact_reach_the_log(void)
 	unlink(path);
 }
 
+static void test_format_ui_produces_exact_json(void)
+{
+	char line[LOG_WRITER_LINE_SIZE];
+	char tiny[8];
+
+	CHECK(log_writer_format_ui(line, sizeof(line), 1234, SAMPLE_UI_MARK, 7) > 0);
+	CHECK(strcmp(line, "{\"t_ms\":1234,\"src\":\"ui\",\"event\":\"MARK\",\"n\":7}\n") == 0);
+	CHECK(log_writer_format_ui(line, sizeof(line), 99, SAMPLE_UI_SHUTDOWN, 0) > 0);
+	CHECK(strcmp(line, "{\"t_ms\":99,\"src\":\"ui\",\"event\":\"SHUTDOWN\"}\n") == 0);
+	CHECK(log_writer_format_ui(NULL, sizeof(line), 0, SAMPLE_UI_MARK, 1) == -EINVAL);
+	CHECK(log_writer_format_ui(line, sizeof(line), 0, 99, 1) == -EINVAL);
+	CHECK(log_writer_format_ui(tiny, sizeof(tiny), 0, SAMPLE_UI_MARK, 1) == -ENOSPC);
+}
+
+/* Покладає в буфер подію кнопки з міткою часу. */
+static int push_ui(struct ring_buffer *rb, int64_t time_ms, int kind)
+{
+	struct sample item = {.source = SAMPLE_SOURCE_UI, .time_ms = time_ms, .value = kind};
+
+	return ring_buffer_push(rb, &item);
+}
+
+/* Позначки нумеруються по порядку, SHUTDOWN іде рядком, обидві події рахуються в events і ui. */
+static void test_ui_events_reach_the_log_in_order(void)
+{
+	struct sample storage[SMALL_CAPACITY];
+	struct ring_buffer rb;
+	struct log_writer lw;
+	struct log_writer_stats stats;
+	char path[TEMP_PATH_SIZE];
+	char text[1024] = {0};
+	size_t used = 0;
+	FILE *file;
+	char *mark1, *mark2, *down;
+
+	make_temp_path(path);
+	CHECK(ring_buffer_init(&rb, storage, SMALL_CAPACITY) == 0);
+	CHECK(push_ui(&rb, 100, SAMPLE_UI_MARK) == 0);
+	CHECK(push_ui(&rb, 250, SAMPLE_UI_MARK) == 0);
+	CHECK(push_ui(&rb, 900, SAMPLE_UI_SHUTDOWN) == 0);
+	CHECK(log_writer_start(&lw, &rb, path) == 0);
+	CHECK(log_writer_stop(&lw, &stats) == 0);
+	CHECK(stats.ui == 3 && stats.written == 3 && stats.failed == 0);
+
+	file = fopen(path, "r");
+	CHECK(file != NULL);
+	if (file != NULL) {
+		used = fread(text, 1, sizeof(text) - 1, file);
+		fclose(file);
+	}
+	text[used] = '\0';
+	mark1 = strstr(text, "\"t_ms\":100,\"src\":\"ui\",\"event\":\"MARK\",\"n\":1}");
+	mark2 = strstr(text, "\"t_ms\":250,\"src\":\"ui\",\"event\":\"MARK\",\"n\":2}");
+	down = strstr(text, "\"t_ms\":900,\"src\":\"ui\",\"event\":\"SHUTDOWN\"}");
+	CHECK(mark1 != NULL && mark2 != NULL && down != NULL);
+	CHECK(mark1 < mark2 && mark2 < down);
+
+	ring_buffer_destroy(&rb);
+	unlink(path);
+}
+
+/* На паузі позначка не пишеться (запису нема), але вимкнення записується завжди. */
+static void test_ui_mark_is_dropped_on_pause_but_shutdown_is_kept(void)
+{
+	struct sample storage[SMALL_CAPACITY];
+	struct ring_buffer rb;
+	struct log_writer lw;
+	struct log_writer_stats stats;
+	char path[TEMP_PATH_SIZE];
+
+	make_temp_path(path);
+	CHECK(ring_buffer_init(&rb, storage, SMALL_CAPACITY) == 0);
+	CHECK(log_writer_start(&lw, &rb, path) == 0);
+	log_writer_set_paused(&lw, true);
+	CHECK(push_ui(&rb, 10, SAMPLE_UI_MARK) == 0);
+	CHECK(push_ui(&rb, 20, SAMPLE_UI_SHUTDOWN) == 0);
+	wait_until_written(&rb);
+	CHECK(log_writer_stop(&lw, &stats) == 0);
+
+	CHECK(stats.paused == 1);
+	CHECK(stats.ui == 1 && stats.written == 1 && stats.failed == 0);
+	{
+		char text[256] = {0};
+		FILE *file = fopen(path, "r");
+		size_t used = file != NULL ? fread(text, 1, sizeof(text) - 1, file) : 0;
+
+		if (file != NULL) {
+			fclose(file);
+		}
+		text[used] = '\0';
+		CHECK(strstr(text, "\"event\":\"SHUTDOWN\"") != NULL);
+		CHECK(strstr(text, "\"event\":\"MARK\"") == NULL);
+	}
+
+	ring_buffer_destroy(&rb);
+	unlink(path);
+}
+
+/* Невідома подія кнопки не ламає запис: рахується як помилка. */
+static void test_unknown_ui_event_counts_as_failed(void)
+{
+	struct sample storage[SMALL_CAPACITY];
+	struct ring_buffer rb;
+	struct log_writer lw;
+	struct log_writer_stats stats;
+	char path[TEMP_PATH_SIZE];
+
+	make_temp_path(path);
+	CHECK(ring_buffer_init(&rb, storage, SMALL_CAPACITY) == 0);
+	CHECK(push_ui(&rb, 10, 99) == 0);
+	CHECK(log_writer_start(&lw, &rb, path) == 0);
+	CHECK(log_writer_stop(&lw, &stats) == 0);
+	CHECK(stats.failed == 1 && stats.ui == 0 && stats.written == 0);
+
+	ring_buffer_destroy(&rb);
+	unlink(path);
+}
+
 static void test_rotation_rejects_bad_arguments(void)
 {
 	struct sample storage[SMALL_CAPACITY];
@@ -1292,6 +1410,10 @@ int main(void)
 	test_format_impact_produces_exact_json();
 	test_format_impact_rejects_bad_input();
 	test_fall_and_impact_reach_the_log();
+	test_format_ui_produces_exact_json();
+	test_ui_events_reach_the_log_in_order();
+	test_ui_mark_is_dropped_on_pause_but_shutdown_is_kept();
+	test_unknown_ui_event_counts_as_failed();
 
 	if (failures != 0) {
 		printf("%d check(s) failed\n", failures);

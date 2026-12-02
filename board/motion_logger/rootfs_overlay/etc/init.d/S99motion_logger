@@ -29,6 +29,10 @@ RESTART_RESET=60
 # ще не встигнути з'явитись, коли init дійшов до S99).
 IIO_ROOT=/sys/bus/iio/devices
 IIO_WAIT=10
+# Код виходу motion_logger «довге натискання SW2: вимкни плату» (EXIT_SHUTDOWN_REQUESTED у main.c) і команда
+# вимкнення. Наглядач не перезапускає програму після цього коду, а вимикає плату, коли лог уже дописано.
+SHUTDOWN_CODE=42
+POWEROFF_CMD=poweroff
 
 # Параметри запуску (джерело відліків, лог) лежать окремо, щоб не правити скрипт:
 # /etc/default/motion_logger, змінні MOTION_LOGGER_OPTS і MOTION_LOGGER_IIO_RATES.
@@ -68,6 +72,13 @@ supervise() {
 		rm -f "$CHILD_PIDFILE"
 		[ "$stopping" -eq 1 ] && break
 		[ "$code" -eq 0 ] && break
+		if [ "$code" -eq "$SHUTDOWN_CODE" ]; then
+			# Довге натискання SW2: програма вже дописала й зберегла лог, тепер вимикаємо плату.
+			echo "$NAME: shutdown requested by the button, powering off"
+			sync
+			$POWEROFF_CMD
+			break
+		fi
 
 		[ $(($(date +%s) - started)) -ge "$RESTART_RESET" ] && delay=$RESTART_DELAY
 		echo "$NAME: exited with code $code, restarting in ${delay}s"

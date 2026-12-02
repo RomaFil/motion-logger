@@ -36,7 +36,14 @@ enum sample_source {
 	SAMPLE_SOURCE_GPS,    /**< GPS: позиція й швидкість (розібраний рядок RMC) */
 	SAMPLE_SOURCE_GYRO, /**< гіроскоп: x_g, y_g, z_g тут у градусах за секунду, плюс температура
 			     */
+	SAMPLE_SOURCE_UI, /**< друга кнопка: подія в полі value (SAMPLE_UI_MARK, SAMPLE_UI_SHUTDOWN)
+			   */
 };
+
+/** @brief Подія другої кнопки (поле value запису SAMPLE_SOURCE_UI): коротке натискання. */
+#define SAMPLE_UI_MARK 1
+/** @brief Подія другої кнопки: довге натискання, плата вимикається. */
+#define SAMPLE_UI_SHUTDOWN 2
 
 /**
  * @brief Запис, який іде через кільцевий буфер від джерела до записувача логу.
