@@ -287,6 +287,12 @@
       render();
     });
     $("align-live").addEventListener("click", function () { window.LiveView.alignHeading(); headingDone = true; render(); });   // та сама дія на «Зараз»
+    // Напрям зберігається в браузері: після перезавантаження сторінки чи перемикання розділів він відновлюється сам
+    window.LiveView.onHeadingRestored = function (what) {
+      headingDone = true;
+      note("cg-heading-result", true, what.charAt(0).toUpperCase() + what.slice(1) + ". Якщо плату після цього крутили, натисни «Вирівняти» ще раз.");
+      render();
+    };
     $("ori-reset").addEventListener("click", function () {
       api.confirm("Стерти калібрування осей?", "Зітруться кроки 1, 2 і 3. Щоб повернути, їх треба пройти заново.", "Стерти").then(function (ok) {
         if (ok) api.postJSON("/api/calibration/orientation/reset", {}).then(function () { headingDone = false; watched = null; api.refresh(); });

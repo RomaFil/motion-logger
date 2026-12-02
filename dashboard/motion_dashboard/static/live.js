@@ -14,6 +14,9 @@
   var STILL_G = 0.03;           // і довжина вектора прискорення близька до довжини в спокої
   var TRACE_S = 6;              // скільки секунд прискорення по Z видно на графіку
   var AZ_MAX = 2;               // шкала графіка ±2 g: такий діапазон MPU6050 на нашій платі
+  var HEADING_KEY = "motion_logger.heading.v1";
+  var HEADING_MAX_AGE_MS = 12 * 3600 * 1000;   // старіше за це збережений напрям не відновлюємо: плату могли переставити
+  var RESTORE_AFTER = 45;       // відліків до відновлення: нахил з акселерометра встигає зійтись (≈1,5 с на 30 Гц)
 
   function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
   function signed(g) { return (g < -0.005 ? "−" : "+") + Math.abs(g).toFixed(2).replace(".", ","); }
@@ -86,14 +89,51 @@
     var h = -this.heading() / 2, c = Math.cos(h), sn = Math.sin(h), q = this.q;   // q' = qz(−ψ) ⊗ q
     this.q = [c * q[0] - sn * q[3], c * q[1] - sn * q[2], c * q[2] + sn * q[1], c * q[3] + sn * q[0]];
   };
+  /* Відновлює напрям зі збереженої орієнтації qs: поточний нахил лишається з акселерометра, а поворот навколо вертикалі беремо від qs.
+     Різниця qs ⊗ conj(q) для однакового нахилу є чистим поворотом навколо світової вертикалі; його кут (2·atan2(z, w)) і додаємо. */
+  Fusion.prototype.restoreYaw = function (qs) {
+    var n = this.q, w = qs[0] * n[0] + qs[1] * n[1] + qs[2] * n[2] + qs[3] * n[3],
+        z = -qs[0] * n[3] - qs[1] * n[2] + qs[2] * n[1] + qs[3] * n[0];
+    var h = Math.atan2(z, w), c = Math.cos(h), sn = Math.sin(h), q = this.q;
+    this.q = [c * q[0] - sn * q[3], c * q[1] - sn * q[2], c * q[2] + sn * q[1], c * q[3] + sn * q[0]];
+  };
 
   // ---------------------------------------------------------------------------------------- керування потоком і показ
   var LiveView = {
     fusion: new Fusion(), es: null, status: "off", rate: 0, board: null, boards: [], matrix: null, el: {}, lastPaint: 0, info: null, count: 0, tmark: 0,
+    aligned: false, triedRestore: false, savedAt: 0, restoredNote: "", onHeadingRestored: null,
     init: function (board, ids, extraBoards) {
       this.board = board; this.boards = [board].concat(extraBoards || []); this.el = ids;
       this.canvas = document.getElementById(ids.gauge);
       this.paintGauge();
+      var me = this;
+      window.addEventListener("pagehide", function () { me.saveHeading(); });   // перезавантаження сторінки не губить напрям
+    },
+    // ---- напрям «від тебе» переживає перезавантаження сторінки, перемикання розділів і згортання вкладки
+    // Фільтр напрям ні до чого не прив'язує, тож без збереження кожен новий потік починав би з нуля. Зберігаємо орієнтацію плати в
+    // localStorage браузера (прив'язано до адреси й порту дашборда) разом із записом калібрування, до якого вона належить.
+    entryKey: function () { var e = this.calEntry; return e ? e.created_unix + ":" + (e.updated_unix || 0) : ""; },
+    saveHeading: function () {
+      if (!this.aligned || this.fusion.n < 1) return;
+      try { localStorage.setItem(HEADING_KEY, JSON.stringify({ q: this.fusion.q.map(function (v) { return Math.round(v * 1e6) / 1e6; }), t: Date.now(), key: this.entryKey() })); } catch (e) { /* сховище недоступне */ }
+      this.savedAt = Date.now();
+    },
+    loadHeading: function () {
+      try { var s = JSON.parse(localStorage.getItem(HEADING_KEY) || "null"); return s && Array.isArray(s.q) && s.q.length === 4 && typeof s.t === "number" ? s : null; } catch (e) { return null; }
+    },
+    resetFusion: function () { this.fusion.reset(); this.aligned = false; this.triedRestore = false; this.restoredNote = ""; },
+    /* Викликається з кожною партією відліків: зберігає напрям раз на 2 с, а на старті потоку (коли нахил уже зійшовся) відновлює збережений. */
+    keepHeading: function () {
+      var f = this.fusion;
+      if (this.aligned) { if (Date.now() - this.savedAt > 2000) this.saveHeading(); return; }
+      if (this.triedRestore || f.n < RESTORE_AFTER) return;
+      this.triedRestore = true;
+      var s = this.loadHeading(), age = s ? Date.now() - s.t : 0;
+      if (!s || s.key !== this.entryKey() || age < 0 || age > HEADING_MAX_AGE_MS) return;
+      f.restoreYaw(s.q); this.aligned = true; this.savedAt = Date.now();
+      var min = Math.round(age / 60000);
+      this.restoredNote = "напрям відновлено (збережено " + (min < 1 ? "щойно" : min < 90 ? min + " хв тому" : Math.round(min / 60) + " год тому") + ")";
+      if (this.onHeadingRestored) this.onHeadingRestored(this.restoredNote);
     },
     // Запис калібрування осей (майстер): matrix 3x3 з осей датчика в осі плати, accel_bias, accel_scale, gyro_bias. null = осі датчика як є.
     setCalibration: function (e) {
@@ -101,11 +141,11 @@
       this.calEntry = e || null; this.matrix = e ? e.matrix : null;
       var turn = !!(e && e.long_side === "away");     // довгий бік плати від тебе до тебе: лише форма моделі, осі від неї не залежать
       this.boards.forEach(function (b) { if (b.setGeometry && b.turn !== turn) { b.turn = turn; b.setGeometry(turn); } });
-      if (!same) { this.fusion.cal = this.calEntry; this.fusion.reset(); }   // новий запис: напрям (yaw) знову 0 = «від тебе»
+      if (!same) { this.fusion.cal = this.calEntry; this.resetFusion(); }   // новий запис: напрям (yaw) знову 0 = «від тебе»
     },
     /* Напрям моделі (обертання навколо вертикалі) береться з інтеграла гіроскопа і ні до чого не прив'язаний: він «пливе» і
        залежить від того, як плату крутили. Ця дія каже: «плата зараз стоїть у домашньому положенні, обернена до мене як треба». */
-    alignHeading: function () { this.fusion.alignHeading(); this.paint(); },
+    alignHeading: function () { this.fusion.alignHeading(); this.aligned = true; this.restoredNote = ""; this.saveHeading(); this.paint(); },
     active: function () { return this.es !== null && this.status === "streaming"; },
     start: function () {
       if (this.es || typeof EventSource === "undefined") return;
@@ -117,6 +157,7 @@
         if (me.status !== "streaming") { me.status = "streaming"; }
         for (var i = 0; i < arr.length; i++) me.fusion.push(arr[i]);
         me.count += arr.length;
+        me.keepHeading();
         me.paint();
       });
       es.addEventListener("info", function (ev) {
@@ -129,7 +170,8 @@
     },
     stop: function () {
       if (this.es) { this.es.close(); this.es = null; }
-      this.status = "off"; this.fusion.reset(); this.show();
+      this.saveHeading();   // напрям лишається в сховищі: наступний потік відновить його
+      this.status = "off"; this.resetFusion(); this.show();
     },
     paint: function () {
       var now = performance.now();
@@ -143,7 +185,7 @@
       var live = document.getElementById(this.el.text);
       if (live) {
         live.textContent = "Живо: нахил " + f.tilt.toFixed(1).replace(".", ",") + "° · обертання " + f.wmag.toFixed(0) + " °/с" +
-          (f.accZ == null ? "" : " · прискорення Z " + signed(f.accZ) + " g");
+          (f.accZ == null ? "" : " · прискорення Z " + signed(f.accZ) + " g") + (this.restoredNote ? " · " + this.restoredNote : "");
       }
     },
     show: function () {
