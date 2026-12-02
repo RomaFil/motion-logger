@@ -88,8 +88,10 @@
 
 - Консоль: USB-UART 3,3 В на 3-піновий роз'єм JST-SH самої Pi 5 (`ttyAMA10`, 115200 8N1; `picocom -b 115200 /dev/ttyUSB0`),
   TX адаптера на RX плати і навпаки, середній пін GND. Там банер U-Boot, повідомлення ядра, вивід `init` і запрошення
-  входу `getty` (`docs/flash.md`, розділ 5). Вивід `S99motion_logger` (наглядач і сама програма) іде у файл
-  `/var/log/motion_logger.log`. `DBG1` не використовується (див. таблицю вище).
+  входу `getty` (`docs/flash.md`, розділ 5). Вивід `S99motion_logger` (наглядач і сама програма) скрипт шле в
+  `/dev/ttyAMA0`, якщо цей пристрій є й доступний на запис (на платі 02.12.2026 він є, тож вивід іде туди), інакше у файл
+  `/var/log/motion_logger.log`. Попередження про права й відсутнього користувача пишуться в файл у будь-якому разі.
+  `DBG1` не використовується (див. таблицю вище).
 - Мережа: Wi-Fi (`wlan0`, мережі з `/boot/wifi.txt`, див. `docs/wifi.md`) і DHCP на `eth0`, ім'я хоста `motion-logger`,
   SSH-сервер dropbear (користувач `root`, навчальний пароль задано в `configs/motion_logger_defconfig`).
 - SSH-ключі замість пароля: покладіть свій публічний ключ (вміст `~/.ssh/id_ed25519.pub`) у файл `authorized_keys` на
@@ -111,7 +113,7 @@
   | `/dev/gpiochip0` (світлодіоди GPIO22, 6, 27; кнопка GPIO17), `/dev/ttyAMA2` (GPS) | `chgrp motionlog` + `chmod 660` (вузли створює ядро: devtmpfs, `mdev` не запущений, за замовчуванням `root:root 0600`) |
   | датчики MPU6050 і ADXL345 | sysfs IIO `/sys/bus/iio/devices/…`: атрибути читає будь-хто, окремих прав не потрібно; `/dev/spidev*` програма не відкриває, ADXL345 іде через IIO |
   | лог `/data/motion.jsonl` (ротація 12 МБ × 3) | каталог `/data` і файли в ньому належать `motionlog`; каталоги `lost+found` і `wireguard` (ключі тунелю) лишаються root |
-  | вивід програми | відкриває наглядач (root) у `/var/log/motion_logger.log`, програма лише успадковує |
+  | вивід програми | відкриває наглядач (root): `/dev/ttyAMA0`, а без нього `/var/log/motion_logger.log`; програма лише успадковує |
 
   Запуск іде через `su -s /bin/sh motionlog -c 'exec …'` BusyBox (initgroups, setgid, setuid, exec без нового процесу).
   Змінна **`MOTION_LOGGER_RUN_AS`** у `/etc/default/motion_logger` (за замовчуванням `motionlog`): `root` повертає
@@ -289,10 +291,11 @@ boot, стійкість до збоїв датчика й GPS-порту, ря�
 
 Гілка `feature/non-root-user` (від `feature/wireguard`): програма від `motionlog`, а не від root (розділ «Користувач і
 права» вище). Образ зібрано на VPS і перевірено без плати проти `8ee70d5` (розмітка, ядро, DTB, застосунок і решта
-скриптів збігаються, відрізняються `passwd`, `group`, `shadow`, `S99motion_logger`, `etc/default/motion_logger`); **на платі
-не перевірено**.
+скриптів збігаються, відрізняються `passwd`, `group`, `shadow`, `S99motion_logger`, `etc/default/motion_logger`). Цей образ
+окремо на платі не запускали; запуск від `motionlog` перевірено на платі з наступним образом (нижче).
 
 Гілка `feature/non-root-sw2` (від `feature/non-root-user`) додає до цього кнопку SW2 (коміт `33cacdc` з
 `feature/dashboard`, перенесено `cherry-pick -x`): програма від `motionlog`, довге натискання SW2 вимикає плату. Образ
-зібрано й перевірено без плати (деталі в `CHANGELOG.md`); **на платі цей образ не перевірено**, SW2 і `SHUTDOWN` перевірялись
-на платі лише в старому образі (програма від root, поставлена вручну поверх образу WireGuard).
+зібрано, перевірено без плати і **02.12.2026 на платі**: програма від `motionlog`, права на вузли й `/data`, перезапуск і
+`kill -9`, дашборд, `MOTION_LOGGER_RUN_AS=root` і назад, перезавантаження, `MARK` і `SHUTDOWN` від SW2 (деталі й межі
+перевірки в `CHANGELOG.md`).
