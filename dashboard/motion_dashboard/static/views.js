@@ -3,8 +3,8 @@
    Усі дані з API вставляються лише через textContent: ніякого innerHTML із даними. */
 (function () {
   var SVGNS = "http://www.w3.org/2000/svg";
-  var EVENT_NAMES = { MOVE_START: "Початок руху", MOVE_STOP: "Кінець руху", FREE_FALL: "Вільне падіння", IMPACT: "Удар" };
-  var EVENT_COLORS = { MOVE_START: "#1f8f63", MOVE_STOP: "#8a95a5", FREE_FALL: "#d98a00", IMPACT: "#c8433a" };
+  var EVENT_NAMES = { MOVE_START: "Початок руху", MOVE_STOP: "Кінець руху", FREE_FALL: "Вільне падіння", IMPACT: "Удар", MARK: "Позначка", SHUTDOWN: "Вимкнення кнопкою" };
+  var EVENT_COLORS = { MOVE_START: "#1f8f63", MOVE_STOP: "#8a95a5", FREE_FALL: "#d98a00", IMPACT: "#c8433a", MARK: "#2f6db5", SHUTDOWN: "#5a6677" };
 
   function h(tag, props) {
     var el = document.createElement(tag), kids = Array.prototype.slice.call(arguments, 2);
@@ -82,6 +82,13 @@
       var d = s.points.map(function (p, k) { return (k ? "L" : "M") + sx(p[0]).toFixed(1) + " " + sy(p[1]).toFixed(1); }).join("");
       if (s.fill) el.appendChild(svg("path", { d: d + "L" + sx(s.points[s.points.length - 1][0]).toFixed(1) + " " + sy(Math.max(y0, 0)).toFixed(1) + "L" + sx(s.points[0][0]).toFixed(1) + " " + sy(Math.max(y0, 0)).toFixed(1) + "Z", fill: s.color, opacity: ".18" }));
       el.appendChild(svg("path", { d: d, "class": "line", stroke: s.color }));
+    });
+    (opts.vmarks || []).forEach(function (m) {   // події на часовій осі: трикутник угорі й пунктир униз, підказка з назвою
+      if (m.x < x0 || m.x > x1) return;
+      var px = sx(m.x), tip = svg("title", {});
+      el.appendChild(svg("line", { x1: px, x2: px, y1: T, y2: H - B, stroke: m.color, "stroke-width": 1.5, "stroke-dasharray": "2 3", opacity: ".85" }));
+      var tri = svg("path", { d: "M" + (px - 5).toFixed(1) + " " + T + "L" + (px + 5).toFixed(1) + " " + T + "L" + px.toFixed(1) + " " + (T + 9), fill: m.color });
+      tip.textContent = m.label; tri.appendChild(tip); el.appendChild(tri);
     });
     var cur = svg("line", { "class": "cursor", y1: T, y2: H - B, x1: -10, x2: -10 }); el.appendChild(cur);
     function setCursor(x) { var px = sx(Math.max(x0, Math.min(x1, x))); cur.setAttribute("x1", px); cur.setAttribute("x2", px); }

@@ -60,7 +60,7 @@
     var pose = { up: [0, 0, 1], yaw: 0, mat: null }, target = { up: [0, 0, 1], yaw: 0 };
     var leds = [false, false, false], w = 0, h = 0, dpr = 1, raf = 0, dirty = true;
     var viewYaw = 0, viewPitch = 1.0, dragging = null, still = false;   // камера прямо перед моделлю: «вправо» на екрані = твоє «вправо»
-    var geo = buildGeometry(0);
+    var geo = buildGeometry(0), zoom = 1, centre = 0.56;   // масштаб і висота центра сцени (частка висоти полотна)
 
     function resize() {
       var r = canvas.getBoundingClientRect();
@@ -94,9 +94,9 @@
 
     function project(p, view) {
       var v = mul(view, p), d = 520, k = d / (d + v[1] + 120);
-      return [w / 2 + v[0] * k * scale(), h * 0.56 - v[2] * k * scale(), v[1]];
+      return [w / 2 + v[0] * k * scale(), h * centre - v[2] * k * scale(), v[1]];
     }
-    function scale() { return Math.min(w / 190, h / 140); }
+    function scale() { return zoom * Math.min(w / 190, h / 140); }
 
     function drawPoly(pts, fill, stroke) {
       ctx.beginPath();
@@ -246,7 +246,10 @@
       setLeds: function (arr) { leds = arr.map(Boolean); dirty = true; schedule(); },
       redraw: function () { resize(); dirty = true; schedule(); },
       visible: function () { return canvas.offsetParent !== null; },
-      resetView: resetView
+      resetView: resetView,
+      /* Кут камери: поворот навколо вертикалі й нахил (рад). Провідник калібрування дивиться трохи збоку, щоб було видно
+         й плату на правому ребрі (спереду вона виглядає тонкою рискою). */
+      setView: function (yaw, pitch, z, c) { viewYaw = yaw; viewPitch = pitch; zoom = z || 1; centre = c || 0.56; dirty = true; schedule(); }
     };
   }
 

@@ -25,9 +25,10 @@ CONTENT_TYPES = {
     ".html": "text/html; charset=utf-8",
     ".js": "text/javascript; charset=utf-8",
     ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
 }
 # Лише ці файли віддаємо зі static/ (ніяких шляхів із підкаталогами).
-STATIC_FILES = ("index.html", "app.js", "board3d.js", "views.js", "live.js", "style.css")
+STATIC_FILES = ("index.html", "app.js", "board3d.js", "views.js", "live.js", "calib.js", "style.css", "favicon.svg")
 TOKEN_PLACEHOLDER = "__DASH_TOKEN__"
 MAX_BODY = 4096
 LOCAL_HOSTS = ("127.0.0.1", "localhost", "[::1]", "::1")
@@ -252,6 +253,9 @@ def make_handler(store, control=None, token=None, extra_hosts=(), live=None, wiz
                     if not wizard.start(long_side=args.get("long_side"), mode=args.get("mode", "axes"), turns=args.get("turns", 2)):
                         return self._json(409, {"ok": False, "error": "Майстер уже працює."})
                     return self._json(200, {"ok": True, "status": wizard.status()})
+                if action == "wizard/finish":
+                    ok = wizard is not None and wizard.finish()
+                    return self._json(200, {"ok": bool(ok), "status": wizard.status() if wizard is not None else None})
                 if action == "wizard/cancel":
                     if wizard is not None:
                         wizard.cancel()

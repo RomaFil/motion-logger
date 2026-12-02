@@ -118,7 +118,7 @@ class Store:
             u = obj.get("unix_ms")
             if isinstance(u, (int, float)) and u >= PLAUSIBLE_UNIX_MS_MIN and isinstance(obj.get("t_ms"), (int, float)):
                 self._set_wall(u - obj["t_ms"], 3, "годинник плати")
-        elif src == "accel" and isinstance(obj.get("event"), str):
+        elif src in ("accel", "ui") and isinstance(obj.get("event"), str):   # ui: позначка й вимкнення кнопкою SW2
             self._add_event(obj)
         elif src == "accel" and "second" in obj:
             self._accel.append({
@@ -153,7 +153,7 @@ class Store:
         elif name == "MOVE_STOP":
             self.phase = "stopped"
         item = {"boot": self.boot_index, "t_ms": obj["t_ms"], "event": name}
-        for key in ("duration_ms", "magnitude_g"):
+        for key in ("duration_ms", "magnitude_g", "n"):
             if key in obj:
                 item[key] = obj[key]
         self._events.append(item)

@@ -1,25 +1,27 @@
 "use strict";
-/* Живий режим: потік ≈ 30 Гц з MPU6050 (SSE) -> фільтр орієнтації -> 3D-модель, обертання навколо вертикалі, рух вгору/вниз.
+/* Живий режим: потік ≈ 30 Гц з MPU6050 (SSE) -> фільтр орієнтації -> 3D-модель, обертання навколо вертикалі, прискорення по осі Z.
    Акселерометр і гіроскоп з одного чипа, тому мають одну систему осей. Фільтр Махоні (гіроскоп + напрямок «вгору» з акселерометра)
    дає плавний нахил без шуму одиничних відліків. Фільтр працює в ОСЯХ ПЛАТИ (калібрування: матриця, зміщення й масштаб акселерометра,
    масштаб гіроскопа по осях), тож його кватерніон і є справжньою орієнтацією плати, яку модель малює повністю (не «нахил + окремий поворот»:
    така пара розходиться з реальністю, коли плату нахиляють у різні боки по колу, і поворот міг сам «перескакувати» на десятки градусів).
    Напрям (поворот навколо вертикалі) береться лише з гіроскопа і ні до чого не прив'язаний, його вирівнює «Вирівняти напрям».
-   Вертикальна швидкість = інтеграл (a·«вгору» − 1 g) з витоком і обнуленням у спокої: надійно лише для коротких рухів (1–2 с), далі дрейфує. */
+   Прискорення по Z: відлік акселерометра по осі Z ПЛАТИ після калібрування, без інтегрування й без еталона спокою. Лежачи верхом
+   угору ≈ +1 g (сила тяжіння), на ребрі ≈ 0, догори дриґом ≈ −1 g. Швидкість і висоту дашборд не рахує. */
 (function () {
-  var G = 9.80665, RAD = Math.PI / 180;
+  var RAD = Math.PI / 180;
   var KP = 1.2;                 // посилення корекції нахилу акселерометром
   var STILL_DPS = 1.5;          // «стоїть»: кутова швидкість з поправкою менша за це
   var STILL_G = 0.03;           // і довжина вектора прискорення близька до довжини в спокої
-  var V_LEAK = 0.3, Z_LEAK = 0.15, Z_LEAK_STILL = 3.0;   // витік вертикальної швидкості й зміщення, 1/с (у спокої зміщення швидко повертається в нуль)
-  var TRACE_S = 6;
+  var TRACE_S = 6;              // скільки секунд прискорення по Z видно на графіку
+  var AZ_MAX = 2;               // шкала графіка ±2 g: такий діапазон MPU6050 на нашій платі
 
   function dot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+  function signed(g) { return (g < -0.005 ? "−" : "+") + Math.abs(g).toFixed(2).replace(".", ","); }
 
   function Fusion() { this.cal = null; this.reset(); }
   Fusion.prototype.reset = function () {
     this.q = [1, 0, 0, 0]; this.bias = [0, 0, 0]; this.rest = null; this.t = null; this.n = 0;
-    this.up = [0, 0, 1]; this.v = 0; this.z = 0; this.still = false; this.stillFor = 0; this.trace = [];
+    this.up = [0, 0, 1]; this.accZ = null; this.still = false; this.stillFor = 0; this.trace = [];
     this.rate = [0, 0, 0]; this.tilt = 0; this.wmag = 0;
   };
   Fusion.prototype.push = function (s) {
@@ -59,13 +61,9 @@
     this.up = [2 * (q[1] * q[3] - q[0] * q[2]), 2 * (q[0] * q[1] + q[2] * q[3]), q[0] * q[0] - q[1] * q[1] - q[2] * q[2] + q[3] * q[3]];
     this.tilt = Math.acos(Math.max(-1, Math.min(1, this.up[2]))) * 180 / Math.PI;   // для плоскої плати; загальний нахил дає модель
     this.wmag = wm; this.rate = wc;
-    // Рух вгору/вниз
-    var aUp = (dot(a, this.up) / this.rest - 1) * G;
-    if (this.still) { this.v = 0; }
-    else { this.v += aUp * dt; this.v *= Math.exp(-V_LEAK * dt); }
-    this.z += this.v * dt; this.z *= Math.exp(-(this.still ? Z_LEAK_STILL : Z_LEAK) * dt);
-    this.z = Math.max(-0.6, Math.min(0.6, this.z));
-    this.trace.push([s.t, this.v]);
+    // Прискорення по осі Z плати, g
+    this.accZ = a[2];
+    this.trace.push([s.t, this.accZ]);
     while (this.trace.length && this.trace[0][0] < s.t - TRACE_S) this.trace.shift();
   };
 
@@ -142,8 +140,8 @@
       this.paintGauge();
       var live = document.getElementById(this.el.text);
       if (live) {
-        var v = f.v, dir = Math.abs(v) < 0.04 ? "по вертикалі стоїть" : (v > 0 ? "↑ вгору " : "↓ вниз ") + Math.abs(v).toFixed(2).replace(".", ",") + " м/с";
-        live.textContent = "Живо: нахил " + f.tilt.toFixed(1).replace(".", ",") + "° · обертання " + f.wmag.toFixed(0) + " °/с · " + dir;
+        live.textContent = "Живо: нахил " + f.tilt.toFixed(1).replace(".", ",") + "° · обертання " + f.wmag.toFixed(0) + " °/с" +
+          (f.accZ == null ? "" : " · прискорення Z " + signed(f.accZ) + " g");
       }
     },
     show: function () {
@@ -159,26 +157,20 @@
       var dpr = window.devicePixelRatio || 1, W = cv.clientWidth || 240, H = cv.clientHeight || 150;
       if (cv.width !== Math.round(W * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
       var c = cv.getContext("2d"); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
-      var f = this.fusion, mid = H / 2, barX = 28, span = H / 2 - 14;
-      c.strokeStyle = "rgba(255,255,255,.25)"; c.lineWidth = 1;
-      c.beginPath(); c.moveTo(barX, 8); c.lineTo(barX, H - 8); c.stroke();
-      [-0.3, 0, 0.3].forEach(function (m) { var y = mid - m / 0.3 * span; c.beginPath(); c.moveTo(barX - 6, y); c.lineTo(barX + 6, y); c.stroke(); });
-      c.fillStyle = "rgba(255,255,255,.55)"; c.font = "10px system-ui, sans-serif"; c.textAlign = "left";
-      c.fillText("+30 см", barX + 10, mid - span + 4); c.fillText("0", barX + 10, mid + 4); c.fillText("−30 см", barX + 10, mid + span + 4);
-      var y = mid - Math.max(-0.3, Math.min(0.3, f.z)) / 0.3 * span;
-      c.fillStyle = Math.abs(f.v) < 0.04 ? "#9cc7ff" : (f.v > 0 ? "#3ddc97" : "#ffb02e");
-      c.beginPath(); c.arc(barX, y, 7, 0, 7); c.fill();
-      // стрілка швидкості
-      var ar = Math.max(-1, Math.min(1, f.v / 1.0)) * span * 0.9;
-      if (Math.abs(ar) > 4) { c.strokeStyle = c.fillStyle; c.lineWidth = 3; c.beginPath(); c.moveTo(barX, y); c.lineTo(barX, y - ar); c.stroke(); }
-      // графік швидкості за останні секунди
-      var gx0 = 100, gw = W - gx0 - 8;
-      c.strokeStyle = "rgba(255,255,255,.2)"; c.beginPath(); c.moveTo(gx0, mid); c.lineTo(gx0 + gw, mid); c.stroke();
-      c.fillStyle = "rgba(255,255,255,.55)"; c.fillText("швидкість, м/с (шкала ±1)", gx0, 12);
+      var f = this.fusion, top = 24, bottom = H - 8, mid = (top + bottom) / 2, span = (bottom - top) / 2, gx0 = 34, gw = W - gx0 - 8;
+      function yOf(g) { return mid - Math.max(-AZ_MAX, Math.min(AZ_MAX, g)) / AZ_MAX * span; }
+      c.font = "10px system-ui, sans-serif"; c.textAlign = "left"; c.lineWidth = 1;
+      c.fillStyle = "rgba(255,255,255,.55)"; c.fillText("прискорення по осі Z плати, g (останні " + TRACE_S + " с)", 0, 11);
+      [-2, -1, 0, 1, 2].forEach(function (g) {
+        c.strokeStyle = g === 0 ? "rgba(255,255,255,.35)" : "rgba(255,255,255,.14)";
+        c.beginPath(); c.moveTo(gx0, yOf(g)); c.lineTo(gx0 + gw, yOf(g)); c.stroke();
+        c.fillText((g > 0 ? "+" : g < 0 ? "−" : "") + Math.abs(g), 8, yOf(g) + 3);
+      });
       var tr = f.trace; if (tr.length > 1) {
         var t1 = tr[tr.length - 1][0]; c.strokeStyle = "#9cc7ff"; c.lineWidth = 1.6; c.beginPath();
-        tr.forEach(function (p, i) { var x = gx0 + (1 - (t1 - p[0]) / TRACE_S) * gw, yy = mid - Math.max(-1, Math.min(1, p[1])) * span; if (i) c.lineTo(x, yy); else c.moveTo(x, yy); });
+        tr.forEach(function (p, i) { var x = gx0 + Math.max(0, Math.min(1, 1 - (t1 - p[0]) / TRACE_S)) * gw, y = yOf(p[1]); if (i) c.lineTo(x, y); else c.moveTo(x, y); });
         c.stroke();
+        c.fillStyle = "#9cc7ff"; c.beginPath(); c.arc(gx0 + gw, yOf(f.accZ), 4, 0, 7); c.fill();
       }
     }
   };

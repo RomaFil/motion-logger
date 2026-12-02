@@ -103,6 +103,8 @@
     if (e.duration_ms != null) parts.push("тривав " + num(e.duration_ms / 1000, 1) + " с");
     if (e.peak_dev_g != null) parts.push("пік " + num(e.peak_dev_g, 3) + " g");
     if (e.magnitude_g != null) parts.push(num(e.magnitude_g, 2) + " g");
+    if (e.event === "MARK" && e.n != null) parts.push("№ " + e.n);
+    if (e.event === "SHUTDOWN") parts.push("лог дописано, плата вимикається");
     if (e.event === "MOVE_STOP" && e.duration_ms != null && e.duration_ms < 2000) parts.push("короткий, схоже на дотик");
     return parts.join(" · ");
   }
@@ -182,8 +184,14 @@
     if (tab !== "now") return Promise.resolve();
     return getJSON("/api/series?tail=300").then(function (s) {
       var pts = s.accel.filter(function (a) { return a.avg_dev_g != null; }).map(function (a) { return [(a.t_ms - s.accel[s.accel.length - 1].t_ms) / 1000, a.avg_dev_g]; });
-      U.lineChart($("now-chart"), [{ points: pts, color: "#d98a00", fill: true }], { yMin: 0, yAtLeast: 0.05, hlines: [{ y: 0.03, label: "поріг руху 0,03 g", color: "#c8433a" }, { y: 0.015, label: "вихід 0,015 g", color: "#8a95a5" }], yFmt: function (v) { return num(v, 3); }, xFmt: function (v) { return num(Math.round(v / 60 * 10) / 10, 1) + " хв"; } });
-      $("now-chart-note").textContent = "Висота лінії — наскільки різко рухалась плата за секунду (g). Шкала фіксована до порога руху: нерухома плата дає лінію біля нуля (≈ 0,002 g, шум датчика), а не «рух». Вище червоної лінії 0,03 g фільтр вважає, що почався рух.";
+      var lastT = s.accel.length ? s.accel[s.accel.length - 1].t_ms : 0, bootIdx = snap && snap.boot ? snap.boot.index : null;
+      var vmarks = (snap && snap.events || []).filter(function (e) {
+        return (e.event === "IMPACT" || e.event === "MARK") && (bootIdx == null || e.boot === bootIdx);
+      }).map(function (e) {
+        return { x: (e.t_ms - lastT) / 1000, color: U.EVENT_COLORS[e.event], label: (U.EVENT_NAMES[e.event] || e.event) + (e.magnitude_g != null ? " " + num(e.magnitude_g, 2) + " g" : "") + (e.n != null ? " № " + e.n : "") };
+      });
+      U.lineChart($("now-chart"), [{ points: pts, color: "#d98a00", fill: true }], { yMin: 0, yAtLeast: 0.05, vmarks: vmarks, hlines: [{ y: 0.03, label: "поріг руху 0,03 g", color: "#c8433a" }, { y: 0.015, label: "вихід 0,015 g", color: "#8a95a5" }], yFmt: function (v) { return num(v, 3); }, xFmt: function (v) { return num(Math.round(v / 60 * 10) / 10, 1) + " хв"; } });
+      $("now-chart-note").textContent = "Висота лінії це середнє відхилення прискорення за секунду, в g (від спокою, силу тяжіння не рахуємо). Верх шкали підлаштовується під найвищий пік, нерухома плата дає лінію біля нуля (≈ 0,002 g, шум датчика). Червоні трикутники це удари, сині позначки кнопкою: удар триває лише долі секунди, тому на графіку виглядає низьким піком, а його справжню силу в g видно в підказці й у списку подій.";
     }).catch(function () {});
   }
 
@@ -438,7 +446,7 @@
   }
   function renderCalib() {
     if (!snap) return;
-    renderOriSaved();
+    window.CalibGuide.render();
     var sl = snap.stillness, ul = $("cal-checks"); clear(ul);
     if (!sl) { ul.appendChild(h("li", {}, h("span"), h("span", { "class": "note", text: "Даних ще замало (потрібно кілька секунд)." }), h("span"))); $("cal-verdict").textContent = ""; }
     else {
@@ -482,84 +490,9 @@
     });
   }
 
-  // ---------------------------------------------------------------------------------- майстер осей (5 положень, без кнопок під час руху)
-  var wizTimer = null, wizLast = null;
-  var PHASE_TITLE = { idle: "Натисни «Почати калібрування».", wait: "Перекладай плату", capture: "Тримай нерухомо", ok: "Положення прийнято", error: "Збій: повторюю положення", solve: "Рахую осі…", done: "Калібрування завершено" };
-  function renderWizard(st) {
-    wizLast = st;
-    var banner = $("wiz-banner"), cls = st.state === "failed" ? "failed" : st.state === "cancelled" ? "cancelled" : st.state === "done" ? "done" : st.state === "running" ? st.phase : "idle";
-    banner.className = "wiz-banner " + cls;
-    var title = st.state === "failed" ? "Калібрування зупинено: збій" : st.state === "cancelled" ? "Калібрування скасовано" : (PHASE_TITLE[st.phase] || "…");
-    if (st.mode === "spin" && st.state === "running") title = st.phase === "capture" ? "Крути плату по столу" : st.phase === "wait" ? "Постав плату" : title;
-    if (st.state === "running") title = (st.phase === "wait" || st.phase === "capture" || st.phase === "error" ? "Положення " + (st.step + 1) + " з " + st.steps.length + ": " : "") + title;
-    $("wiz-title").textContent = title;
-    $("wiz-text").textContent = st.message || "";
-    var bar = $("wiz-bar"); bar.hidden = !(st.state === "running" && st.phase === "capture");
-    $("wiz-bar-fill").style.width = Math.round(100 * st.progress / (st.bar_max || st.capture_s)) + "%";
-    var running = st.state === "running";
-    $("wiz-start").disabled = running; $("wiz-cancel").disabled = !running; $("ori-reset").disabled = running;
-    $("spin-start").disabled = running; $("lvl-set").disabled = running;
-    var ol = $("wiz-steps"); clear(ol);
-    st.steps.forEach(function (s, i) {
-      var mark = s.status === "done" ? "✓" : s.status === "failed" ? "✗" : s.status === "current" ? "▶" : String(i + 1);
-      ol.appendChild(h("li", { "class": s.status }, h("span", { "class": "mark", text: mark }), h("span", { text: s.title + "." }),
-        h("span", { "class": "note", text: s.attempts ? "повторів: " + s.attempts : "" })));
-    });
-    var rep = $("wiz-report"); clear(rep);
-    if (st.state === "done" && st.result && st.mode === "spin") {
-      var g = st.result.gyro_scale, ms = st.result.gyro_scale_measured_deg; rep.hidden = false;
-      rep.appendChild(fact("Масштаб гіроскопа по осях плати", "X " + num(g[0], 3) + " · Y " + num(g[1], 3) + " · Z " + num(g[2], 3), "виміряно " + ms.map(function (x) { return num(x, 0); }).join(" / ") + "° замість " + st.result.gyro_scale_turns * 360 + "°; поправка вже діє в моделі", "ok"));
-    } else if (st.state === "done" && st.result) {
-      var r = st.result; rep.hidden = false;
-      rep.appendChild(fact("Якість калібрування", r.quality, "залишок " + num(r.residual_g, 3) + " g · осі перпендикулярні з похибкою " + num(r.orthogonality_deg, 1) + "° · ближнє й далеке ребро відхиляються від протилежних на " + num(r.opposite_deg, 1) + "° · повернення додому відрізняється від початку на " + (r.home_offset_deg == null ? "—" : num(r.home_offset_deg, 1) + "°"), r.quality === "добра" ? "ok" : r.quality === "прийнятна" ? "warn" : "bad"));
-      rep.appendChild(fact("Акселерометр", "масштаб " + num(r.accel_scale, 3), "зміщення " + r.accel_bias.map(function (x) { return num(x, 3); }).join("; ") + " g"));
-      if (r.gyro_bias) rep.appendChild(fact("Нуль гіроскопа", r.gyro_bias.map(function (x) { return num(x, 2); }).join("; ") + " °/с"));
-    } else rep.hidden = true;
-    if (st.state === "done" || st.state === "cancelled" || st.state === "failed") {
-      getJSON("/api/state").then(function (s) { snap = s; renderOriSaved(); syncLive(); }).catch(function () {});
-    }
-  }
-  function pollWizard() {
-    if (tab !== "calib" || document.hidden) return;
-    getJSON("/api/calibration/wizard").then(renderWizard).catch(function () {
-      $("wiz-start").disabled = true;
-      $("wiz-title").textContent = "Майстер недоступний";
-      $("wiz-text").textContent = "Потрібен живий потік: запусти дашборд з --ssh і без --no-live.";
-    });
-  }
-  function renderOriSaved() {
-    var o = snap && snap.orientation;
-    $("ori-saved").textContent = o ? "Осі збережено " + new Date(o.created_unix * 1000).toLocaleString("uk-UA") + (o.quality ? " (якість: " + o.quality + ")" : "") + ". Модель вище вже користується ними." : "Осі ще не відкалібровано: модель використовує осі датчика як є.";
-  }
-  function bindWizard() {
-    $("wiz-start").addEventListener("click", function () {
-      var side = document.querySelector("input[name=wiz-long]:checked");
-      postJSON("/api/calibration/wizard/start", { long_side: side ? side.value : "across" }).then(function (r) { if (r.ok) renderWizard(r.status); else say("wiz-text", false, r.error); });
-    });
-    $("wiz-cancel").addEventListener("click", function () {
-      $("wiz-cancel").disabled = true;
-      postJSON("/api/calibration/wizard/cancel", {}).then(function (r) { if (r.status) renderWizard(r.status); });
-    });
-    $("spin-start").addEventListener("click", function () {
-      var t = document.querySelector("input[name=spin-turns]:checked");
-      postJSON("/api/calibration/wizard/start", { mode: "spin", turns: t ? +t.value : 2 }).then(function (r) { if (r.ok) renderWizard(r.status); else say("wiz-text", false, r.error); });
-    });
-    $("lvl-set").addEventListener("click", function () {
-      postJSON("/api/calibration/orientation/level", {}).then(function (r) {
-        $("wiz-text").textContent = r.ok ? "Рівень задано: плата лежала з нахилом " + num(r.level_deg, 1) + "°, тепер це 0." : r.error;
-        getJSON("/api/state").then(function (s) { snap = s; renderOriSaved(); syncLive(); });
-      });
-    });
-    ["align-live", "align-calib"].forEach(function (id) {
-      $(id).addEventListener("click", function () { window.LiveView.alignHeading(); });
-    });
-    $("ori-reset").addEventListener("click", function () {
-      postJSON("/api/calibration/orientation/reset", {}).then(function (r) {
-        $("wiz-text").textContent = r.ok ? "Осі скинуто." : r.error;
-        getJSON("/api/state").then(function (s) { snap = s; renderOriSaved(); syncLive(); });
-      });
-    });
-    wizTimer = setInterval(pollWizard, 500);
+  // ---------------------------------------------------------------------------------- провідник калібрування (calib.js)
+  function refreshState() {
+    return getJSON("/api/state").then(function (s) { snap = s; syncLive(); renderCalib(); }).catch(function () {});
   }
 
   // ---------------------------------------------------------------------------------- цикл опитування
@@ -583,8 +516,10 @@
   window.MotionView.init();
   bindControl();
   var boardCalib = window.Board3D.create($("board-calib"));
-  window.LiveView.init(board, { gauge: "vz-gauge", text: "now-live", badge: "live-badge" }, [boardCalib]);
-  bindWizard();
+  window.LiveView.init(board, { gauge: "az-gauge", text: "now-live", badge: "live-badge" }, [boardCalib]);
+  window.CalibGuide.init({ h: h, clear: clear, num: num, getJSON: getJSON, postJSON: postJSON, confirm: confirmDialog,
+    liveBoard: boardCalib, snapshot: function () { return snap; }, refresh: refreshState,
+    visible: function () { return tab === "calib" && !document.hidden; } });
   document.addEventListener("visibilitychange", syncLive);
   $("view-reset").addEventListener("click", function () { board.resetView(); });
   bindCalib();

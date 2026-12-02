@@ -19,11 +19,9 @@ CAPTURE_S = 3.0
 POSITION_TIMEOUT_S = 90.0
 MAX_ATTEMPTS = 3
 SPIN_START_DPS = 15.0      # обертання навколо вертикалі вважається початим, коли швидкість більша за це
-SPIN_STILL_DPS = 4.0       # і закінченим, коли швидкість менша за це (SPIN_END_S секунд поспіль)
-SPIN_END_S = 1.2           # пауза довша за це вважається зупинкою
-SPIN_MIN_FRACTION = 0.3    # раніше обертання не завершується; решту відсікає перевірка діапазону поправки
+SPIN_MIN_FRACTION = 0.3    # сигнал «оберт закінчено» раніше за цю частку оберту ігнорується; решту відсікає перевірка діапазону поправки
 SPIN_START_TIMEOUT_S = 30.0
-SPIN_TIMEOUT_S = 75.0
+SPIN_TIMEOUT_S = 150.0     # від початку обертання до сигналу «оберт закінчено»: людина крутить рукою, може перехоплювати плату
 SPIN_TILT_DEG = 25.0       # плату не нахиляти й не відривати від столу
 SPIN_POSITION_COS = 0.96   # ≈ 16°: положення перевіряється за вже відкаліброваними осями
 MAX_DRIFT_DEG = 8.0        # під час запису напрям «вгору» не має відхилятись від початкового більше ніж на це
@@ -64,6 +62,7 @@ class Wizard:
         self._lock = threading.Lock()
         self._thread = None
         self._cancel = threading.Event()
+        self._finish = threading.Event()   # людина каже, що оберт закінчено (кнопка на сторінці)
         self._reset_state()
 
     def _reset_state(self):
@@ -79,7 +78,9 @@ class Wizard:
         self.steps = [{"id": p["id"], "title": p["title"], "short": p["short"], "status": "pending", "attempts": 0} for p in src]
         self.bar_max = CAPTURE_S
         self.message = ""
-        self.progress = 0.0       # секунди запису поточного положення
+        self.progress = 0.0       # секунди запису поточного положення (у калібруванні повороту: накручені градуси)
+        self.notice = ""          # підказка під час оберту (наприклад, сигнал «закінчено» прийшов зарано)
+        self.can_finish = False   # тепер можна натискати «Оберт закінчено»
         self.result = None
         self.error = ""
         self.led_ok = False
@@ -115,11 +116,19 @@ class Wizard:
             t.join(timeout=10)
         return True
 
+    def finish(self):
+        """Людина закінчила оберт (повернулась у точку старту): вимірювання кута зупиняється. Приймається лише під час оберту
+        у калібруванні повороту. Сигнал, що прийшов зарано (менше SPIN_MIN_FRACTION оберту), ігнорується з підказкою."""
+        if self.state == "running" and self.mode == "spin" and self.can_finish:
+            self._finish.set()
+            return True
+        return False
+
     def status(self):
         return {"state": self.state, "phase": self.phase, "step": self.step, "steps": [dict(s) for s in self.steps],
                 "message": self.message, "progress": round(self.progress, 1), "capture_s": CAPTURE_S, "result": self.result,
                 "error": self.error, "led": self.led_ok, "started": self.started, "long_side": self.long_side,
-                "mode": self.mode, "turns": self.turns, "bar_max": self.bar_max}
+                "mode": self.mode, "turns": self.turns, "bar_max": self.bar_max, "notice": self.notice, "can_finish": self.can_finish}
 
     # --- хід ---
     def _led(self, pattern):
@@ -370,32 +379,44 @@ class Wizard:
         self._led("capture")
         self.bar_max = target
         self.progress = 0.0
-        self.message = "Крути плату по столу на %s і зупини там, звідки почав." % _turns_word(self.turns)
+        self.message = "Крути плату по столу на %s, повернись у точку старту, не рухай і натисни «Оберт закінчено»." % _turns_word(self.turns)
         n_last = self.live.info()["last_n"]
         t_start = self._clock()
-        angle, started, last_move, prev_t = 0.0, False, None, None
-        while True:
-            self._tick()
-            self._stream_alive(t_start)
-            if self._clock() - t_start > SPIN_TIMEOUT_S or (not started and self._clock() - t_start > SPIN_START_TIMEOUT_S):
-                raise Abort("Не дочекався обертання плати в положенні «%s». Калібрування зупинено." % pos["short"])
-            for s in self.live.since(n_last):
-                n_last = s["n"]
-                a = [s["ax"], s["ay"], s["az"]]
-                w = [s["gx"] - g0[0], s["gy"] - g0[1], s["gz"] - g0[2]]
-                rate = ori._dot(w, up)
-                if abs(rate) > SPIN_START_DPS:
-                    started = True
-                if started and prev_t is not None:
-                    angle += rate * max(0.005, min(0.2, s["t"] - prev_t))
-                if abs(rate) > SPIN_STILL_DPS:
-                    last_move = self._clock()
-                prev_t = s["t"]
-                if started and _angle(ori._sub(a, bias), up) > SPIN_TILT_DEG:
-                    return self._spin_shaky(pos, "Плату нахилили чи відірвали від столу.")
-            self.progress = min(target, abs(angle))
-            if started and abs(angle) >= SPIN_MIN_FRACTION * target and last_move is not None and self._clock() - last_move > SPIN_END_S:
-                return abs(angle)
+        angle, started, prev_t = 0.0, False, None
+        self._finish.clear()
+        self.notice, self.can_finish = "", True
+        try:
+            while True:
+                self._tick()
+                self._stream_alive(t_start)
+                if not started and self._clock() - t_start > SPIN_START_TIMEOUT_S:
+                    raise Abort("Не дочекався обертання плати в положенні «%s». Калібрування зупинено." % pos["short"])
+                if self._clock() - t_start > SPIN_TIMEOUT_S:
+                    raise Abort("Не натиснув «Оберт закінчено» за %d с. Калібрування зупинено." % SPIN_TIMEOUT_S)
+                for s in self.live.since(n_last):
+                    n_last = s["n"]
+                    a = [s["ax"], s["ay"], s["az"]]
+                    w = [s["gx"] - g0[0], s["gy"] - g0[1], s["gz"] - g0[2]]
+                    rate = ori._dot(w, up)
+                    if abs(rate) > SPIN_START_DPS:
+                        started = True
+                    if started and prev_t is not None:
+                        angle += rate * max(0.005, min(0.2, s["t"] - prev_t))
+                    prev_t = s["t"]
+                    if started and _angle(ori._sub(a, bias), up) > SPIN_TILT_DEG:
+                        return self._spin_shaky(pos, "Плату нахилили чи відірвали від столу.")
+                self.progress = abs(angle)      # без обмеження: сторінка бачить і перекрут
+                if self.notice and abs(angle) >= SPIN_MIN_FRACTION * target:
+                    self.notice = ""            # підказка про дострокове натискання вже не актуальна
+                if self._finish.is_set():
+                    # Кінець оберту визначає лише людина: за паузою його не вгадати (вона може перехоплювати плату посеред оберту).
+                    self._finish.clear()
+                    if started and abs(angle) >= SPIN_MIN_FRACTION * target:
+                        self.notice = ""
+                        return abs(angle)
+                    self.notice = "Оберт ще не зроблено (накручено лише %.0f°). Крути далі, а кнопку натисни, коли повернешся в точку старту." % abs(angle)
+        finally:
+            self.can_finish = False
 
     def _spin_shaky(self, pos, text):
         self.phase = "error"

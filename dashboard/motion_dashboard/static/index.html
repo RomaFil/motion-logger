@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="dash-token" content="__DASH_TOKEN__">
   <title>Motion Logger</title>
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="/static/style.css">
@@ -12,7 +13,7 @@
 <body>
 <div class="shell">
   <nav class="rail" aria-label="Розділи">
-    <div class="brand">Motion Logger</div>
+    <div class="brand"><img src="/static/favicon.svg" alt="" width="28" height="28"><span>Motion Logger</span></div>
     <div class="conn" id="conn" role="status"><span class="dot" id="conn-dot"></span><span id="conn-text">Підключення…</span></div>
     <ul class="nav" id="nav"></ul>
     <p class="rail-foot" id="rail-foot"></p>
@@ -32,7 +33,7 @@
           <p class="state-sub" id="now-sub"></p>
           <p class="live-badge off" id="live-badge"></p>
           <p class="state-sub" id="now-live"></p>
-          <canvas id="vz-gauge" class="vgauge" aria-label="Рух плати вгору і вниз: зміщення, стрілка швидкості й графік"></canvas>
+          <canvas id="az-gauge" class="zgauge" aria-label="Прискорення по осі Z плати в g за останні секунди"></canvas>
           <p class="leds-legend" id="now-leds"></p>
         </div>
       </div>
@@ -121,74 +122,145 @@
     <!-- Калібрування -->
     <section class="view" id="view-calib" aria-labelledby="h-calib" hidden>
       <h1 id="h-calib">Калібрування</h1>
-      <p class="lead">Нерухомий датчик не показує ідеальних нуля й 1 g: у гіроскопа є постійне «обертання», а довжина вектора прискорення відхиляється від 1 g. Калібрування запам'ятовує ці поправки за хвилину спокою. Вони діють у дашборді (показ, аналіз руху, 3D); лог на платі лишається сирим.</p>
-      <section class="block" id="ori-block">
-        <h2>Осі плати й акселерометр (майстер на 5 положень)</h2>
-        <p class="note">Якщо модель нахиляється не в той бік, що плата, один раз пройди майстер. Усе задається <b>відносно тебе</b>, роз'єми не важливі: поклади плату перед собою на стіл <b>верхом (де деталі) угору</b>, так, як вона лежатиме в тебе зазвичай, це її «домашнє» положення. Далі майстер сам веде через п'ять положень: <b>верхом угору → на ближньому до тебе ребрі → на далекому → на правому → знову домашнє</b>. Кнопки натискати не треба: він сам бачить, коли плата стоїть у потрібному положенні, 3 с записує й просить наступне. Ліве ребро (там роз'єм живлення) і «догори дриґом» (світлодіоди) не потрібні. У кінці напрям моделі вирівнюється за домашнім положенням: «від тебе» на екрані = від тебе в житті. Заодно майстер вираховує зміщення й масштаб акселерометра та нуль гіроскопа.</p>
-        <fieldset class="long-side">
-          <legend>Як у домашньому положенні лежить довгий бік плати (щоб модель мала ту саму форму)</legend>
-          <label><input type="radio" name="wiz-long" value="across" checked> ліворуч-праворуч (довгий бік паралельно краю столу)</label>
-          <label><input type="radio" name="wiz-long" value="away"> від тебе до тебе (довгий бік іде вглиб столу)</label>
+      <p class="lead">Навчимо екран правильно повторювати рухи твоєї плати. Іди по кроках зліва направо.</p>
+
+      <ol class="cg-stepper" id="cg-stepper" aria-label="Кроки калібрування"></ol>
+
+      <div class="cg-panel" id="cg-panel">
+        <div class="cg-head">
+          <h2 id="cg-title"></h2>
+          <button type="button" class="linklike" id="cg-about" data-screen="axes spin level heading done">Про калібрування</button>
+        </div>
+
+        <!-- Початок -->
+        <div data-screen="start">
+          <p class="cg-why">Кожен датчик трохи помиляється: нерухомий може «бачити» повільне обертання. До того ж він не знає, де в плати верх і боки. <b>Калібрування вимірює ці речі, щоб модель на екрані рухалась так само, як плата в руках.</b> На запис, який веде сама плата, воно не впливає.</p>
+          <ol class="cg-plan">
+            <li><b>Положення.</b> Ставиш плату на стіл п'ятьма способами. <span class="tag" id="cg-sum-axes"></span></li>
+            <li><b>Оберти.</b> Крутиш її по столу. <span class="tag" id="cg-sum-spin"></span></li>
+            <li><b>Рівень.</b> Одна кнопка: «оце рівно». <span class="tag" id="cg-sum-level"></span></li>
+            <li><b>Напрям.</b> Одна кнопка: «оце від мене».</li>
+          </ol>
+          <p class="cg-ready"><b>Перед початком:</b> увімкни плату, звільни на столі місце й сядь навпроти неї. Кабель живлення не виймай.</p>
+          <p id="cg-have" class="note"></p>
+          <div class="row">
+            <button type="button" class="btn primary big" id="cg-begin" data-go="axes">Почати з кроку 1</button>
+            <button type="button" class="btn ghost" id="cg-redo">Пройти все заново</button>
+          </div>
+        </div>
+
+        <p class="cg-why" data-screen="axes"><b>Навіщо:</b> датчик припаяний на платі, але не знає, де в неї «вгору», «вправо» й «від тебе». У кожному положенні сила тяжіння тисне на нього з іншого боку. З цих п'яти вимірів дашборд вираховує боки плати та постійні похибки датчиків.</p>
+        <p class="cg-why" data-screen="spin"><b>Навіщо:</b> гіроскоп рахує, на скільки градусів плату повернули, і може трохи помилятися. Ти робиш повні оберти, де відповідь відома (1 оберт = 360°), а дашборд порівнює її з тим, що нарахував датчик. <b>Коли повернешся в точку старту, сам натискаєш «Оберт закінчено»</b>: дашборд не вгадує кінець за паузою, бо плату можна перехопити посеред оберту.</p>
+        <p class="cg-why" data-screen="level"><b>Навіщо:</b> стіл буває нерівним, а плата може лежати трохи криво на кабелі чи корпусі. Тут ти кажеш: «ось так для мене рівно», і модель у цьому положенні стане без нахилу.</p>
+        <p class="cg-why" data-screen="heading"><b>Навіщо:</b> компаса на платі ми не використовуємо, тому дашборд не знає, в який бік вона дивиться. Ти показуєш це один раз, а далі повороти рахує гіроскоп.</p>
+        <p class="cg-why" data-screen="done">Порухай плату й порівняй з моделлю. Якщо все збігається, калібрування вдалося.</p>
+
+        <!-- вибір перед кроками з майстром -->
+        <fieldset class="cg-choice" data-screen="axes">
+          <legend>Як лежить плата, коли вона «вдома»?</legend>
+          <label><input type="radio" name="wiz-long" value="away" checked> Довгим боком від мене (кабель живлення ліворуч)</label>
+          <label><input type="radio" name="wiz-long" value="across"> Довгим боком ліворуч-праворуч</label>
+          <p class="note">Ліве ребро майстру не потрібне, тож кабель зручно тримати ліворуч. Поки триває цей крок, <b>запис на платі стоїть на паузі</b> й повернеться сам.</p>
         </fieldset>
-        <p class="banner" id="wiz-warn">На час калібрування <b>запис лога на паузі</b>: світлодіодами керує майстер. Він сам повертає запис, коли закінчиться, його скасують або обірветься зв'язок (сторожовий таймер 15 хв).</p>
-        <div class="row">
-          <button type="button" class="btn primary" id="wiz-start">Почати калібрування</button>
-          <button type="button" class="btn danger" id="wiz-cancel" disabled>Скасувати</button>
-          <button type="button" class="btn" id="ori-reset">Скинути осі</button>
-          <button type="button" class="btn" id="align-calib" title="Плата зараз лежить у домашньому положенні: вважати це напрямом «від тебе»">Вирівняти напрям</button>
-          <button type="button" class="btn" id="lvl-set" title="Плата зараз лежить так, як ти вважаєш «рівно»: вважати це нахилом 0">Задати рівень</button>
-        </div>
-        <div class="wiz-banner idle" id="wiz-banner" role="status" aria-live="polite">
-          <p class="wiz-title" id="wiz-title">Натисни «Почати калібрування».</p>
-          <p class="wiz-text" id="wiz-text"></p>
-          <div class="wiz-bar" id="wiz-bar" hidden><span id="wiz-bar-fill"></span></div>
-        </div>
-        <ol class="wiz-steps" id="wiz-steps"></ol>
-        <dl class="facts" id="wiz-report" hidden></dl>
-        <p class="note" id="ori-saved"></p>
-        <p class="note"><b>Базова площина.</b> Якщо в домашньому положенні модель трохи нахилена (плата лежить на роз'ємі, стіл не рівний, довелось підкласти), поклади плату так, як ти вважаєш «рівно», і натисни <b>«Задати рівень»</b>: це положення стане нахилом 0, осі в площині лишаються. Допуск 20°, плата має стояти.</p>
-        <h3 class="legend-h">Калібрування повороту (масштаб гіроскопа)</h3>
-        <p class="note">Якщо один оберт плати не дорівнює одному оберту моделі, гіроскоп трохи «недораховує» чи «перераховує» кут, і в кожної осі по-своєму. Цей майстер міряє це по трьох осях: плата стоїть на <b>ближньому ребрі</b>, потім на <b>правому</b>, потім лежить <b>верхом угору</b>, і щоразу ти крутиш її <b>по столу</b> на вказану кількість повних обертів (не відриваючи й не нахиляючи, ліве ребро й роз'єм не потрібні) та зупиняєш у тому ж положенні, звідки почав. Майстер порівнює виміряний кут з 360° на оберт і зберігає поправку для кожної осі. Спершу пройди майстер осей вище: положення перевіряються за ними.</p>
-        <fieldset class="long-side">
-          <legend>Скільки обертів на кожну вісь (більше обертів = менша похибка від того, де ти зупинився)</legend>
+        <fieldset class="cg-choice" data-screen="spin">
+          <legend>Скільки обертів робити в кожному положенні?</legend>
           <label><input type="radio" name="spin-turns" value="2" checked> 2 оберти (точніше)</label>
           <label><input type="radio" name="spin-turns" value="1"> 1 оберт (швидше)</label>
+          <p class="note">Кабель буде закручуватися: тримай його вільно над платою. <b>Познач місце старту</b> (наприклад, поклади поруч ручку): оберт рахується правильно, лише якщо ти закінчуєш там, де почав. Кінець оберту ти повідомляєш кнопкою «Оберт закінчено» або пробілом, тож плату чіпати не доведеться. Запис на платі на цей час стоїть на паузі.</p>
         </fieldset>
-        <div class="row"><button type="button" class="btn primary" id="spin-start">Почати калібрування повороту</button></div>
-        <div class="ori-grid">
-          <div>
-            <p class="live-badge off" id="live-badge-calib"></p>
-            <p class="note">Модель праворуч користується збереженими осями й поправками. Перевір: нахили плату <b>вправо</b>, і праве ребро моделі має опуститись (праворуч на екрані); <b>від себе</b>: далеке ребро опускається («від тебе» нагору екрана). Якщо тільки напрям (поворот навколо вертикалі) поїхав, поклади плату в домашнє положення й натисни «Вирівняти напрям».</p>
+
+        <!-- що робити зараз (кроки 1 і 2): над моделями, щоб головну підказку було видно без прокручування -->
+        <div data-screen="axes spin">
+          <div class="wiz-banner idle" id="wiz-banner" role="status" aria-live="polite">
+            <p class="wiz-title" id="wiz-title"></p>
+            <p class="wiz-text" id="wiz-text"></p>
+            <p class="wiz-hint" id="wiz-hint"></p>
+            <div class="wiz-bar" id="wiz-bar" hidden><span id="wiz-bar-fill"></span></div>
+            <p class="wiz-progress" id="wiz-progress"></p>
+            <p class="wiz-led" id="wiz-led"></p>
           </div>
-          <canvas id="board-calib" aria-label="3D-модель плати для перевірки осей"></canvas>
+          <ol class="wiz-steps" id="wiz-steps" aria-label="Положення"></ol>
+          <div class="row">
+            <button type="button" class="btn primary big" id="cg-main">Почати</button>
+            <button type="button" class="btn primary big" id="cg-finish" hidden>Оберт закінчено</button>
+            <button type="button" class="btn danger" id="wiz-cancel" hidden>Скасувати</button>
+          </div>
         </div>
-        <h3 class="legend-h">Що означають світлодіоди</h3>
-        <table class="legend" id="led-legend">
-          <thead><tr><th>Світлодіоди</th><th>Що відбувається</th><th>Що робити</th></tr></thead>
-          <tbody>
-            <tr><td><span class="ld all blink">1 2 3</span> усі разом блимають</td><td>калібрування чекає</td><td>перекладай плату в наступне положення, потім тримай нерухомо</td></tr>
-            <tr><td><span class="ld chase">1 → 2 → 3</span> по черзі по секунді</td><td>іде запис, 3 с</td><td>не рухай плату, поки не загорілись усі три</td></tr>
-            <tr><td><span class="ld all solid">1 2 3</span> усі горять 0,7 с</td><td>положення прийнято</td><td>можна перекладати: далі знову блимання</td></tr>
-            <tr><td><span class="ld err">1 ↔ 3</span> швидко по черзі</td><td><b>збій</b>: плату рухали під час запису або вона не в тому положенні</td><td>поклади й притримай у потрібному положенні, майстер повторить; після 3 невдач зупиниться</td></tr>
-            <tr><td><span class="ld chase">1 → 2 → 3 → 2 → 1</span> і усі горять 3 с</td><td>калібрування успішне</td><td>нічого, далі повернеться звичайна індикація</td></tr>
-            <tr><td><span class="ld chase">1 → 2 → 3</span> у калібруванні повороту</td><td>іде вимірювання обертання</td><td>крути плату по столу на вказану кількість обертів, зупини там, звідки почав</td></tr>
-            <tr><td><span class="ld off">усі погашені</span></td><td>майстер завершився чи скасований, запис лога повернувся</td><td>нічого</td></tr>
-          </tbody>
-        </table>
-        <p class="note">Звичайна індикація (поза калібруванням, керує програма запису): <b>1</b> горить, поки не було першого руху; <b>2</b> під час руху; <b>3</b> після зупинки; <b>усі три</b> разом: запис на паузі кнопкою на платі. Помилку під час калібрування видно і тут (червоний рядок вище), і світлодіодами.</p>
-      </section>
-      <section class="block">
-        <h2>Чи стоїть плата зараз</h2>
-        <p class="note">Друга думка за двома датчиками (вікно ≈ 5 с), незалежно від фільтра руху на платі.</p>
-        <ul class="checks" id="cal-checks"></ul>
-        <p class="result" id="cal-verdict"></p>
-      </section>
-      <section class="block">
-        <h2>Поточні показання</h2>
-        <div class="table-wrap"><table id="cal-live"><thead><tr><th>Величина</th><th>Сире значення</th><th>З поправкою</th><th>Має бути в спокої</th></tr></thead><tbody></tbody></table></div>
-      </section>
-      <section class="block">
-        <h2>Калібрувати</h2>
+
+        <!-- Рівень -->
+        <div data-screen="level">
+          <ol class="cg-do">
+            <li>Поклади плату кришкою вгору так, як вона лежить зазвичай.</li>
+            <li>Прибери руки й зачекай 2 секунди.</li>
+            <li>Натисни кнопку.</li>
+          </ol>
+          <button type="button" class="btn primary big" id="lvl-set">Це рівно</button>
+          <p class="result" id="cg-level-result" role="status"></p>
+          <p class="note" id="cg-level-state"></p>
+        </div>
+
+        <!-- Напрям -->
+        <div data-screen="heading">
+          <ol class="cg-do">
+            <li>Поклади плату кришкою вгору в домашнє положення, як на самому початку кроку 1.</li>
+            <li>Натисни кнопку.</li>
+          </ol>
+          <button type="button" class="btn primary big" id="align-calib">Зараз вона дивиться від мене</button>
+          <p class="result" id="cg-heading-result" role="status"></p>
+        </div>
+
+        <!-- дві моделі -->
+        <div class="cg-stages" id="cg-stages">
+          <figure class="cg-stage" id="cg-goal-fig">
+            <figcaption id="cg-goal-cap">Постав ось так</figcaption>
+            <canvas id="board-goal" aria-label="Зразок: як поставити плату"></canvas>
+          </figure>
+          <figure class="cg-stage">
+            <figcaption>Твоя плата зараз</figcaption>
+            <canvas id="board-calib" aria-label="3D-модель твоєї плати наживо"></canvas>
+            <p class="live-badge off" id="live-badge-calib"></p>
+          </figure>
+        </div>
+        <p class="note" data-screen="axes spin level heading">Жовта смужка на моделі це край, який був ближчим до тебе в домашньому положенні.<span id="cg-precal"> Поки крок 1 не пройдений, модель «твоєї плати» може рухатися не туди: це нормально.</span></p>
+
+        <!-- Готово -->
+        <div data-screen="done">
+          <table class="cg-table">
+            <thead><tr><th>Зроби з платою</th><th>Модель має</th></tr></thead>
+            <tbody>
+              <tr><td>Нахили вправо</td><td>опустити правий край</td></tr>
+              <tr><td>Нахили від себе</td><td>опустити дальній край</td></tr>
+              <tr><td>Поверни по столу</td><td>повернутися в той самий бік приблизно на стільки ж</td></tr>
+              <tr><td>Поклади назад</td><td>стати рівно й дивитися туди, куди й спочатку</td></tr>
+            </tbody>
+          </table>
+
+          <h3>Що зробив кожен крок і чому саме такий порядок</h3>
+          <ol class="cg-order">
+            <li><b>Положення, перші.</b> Дашборд дізнався, де в датчика боки плати, і виміряв постійні похибки. Без цього всі інші кроки не мають на що спертися.</li>
+            <li><b>Оберти, другі.</b> Дашборд навчився точніше рахувати повороти. Спершу треба знати боки (крок 1), бо інакше незрозуміло, навколо якої осі ти крутиш плату.</li>
+            <li><b>Рівень, третій.</b> Ти вибрав положення «без нахилу». Це маленька поправка поверх уже відомих боків, тому вона йде після них.</li>
+            <li><b>Напрям, останній.</b> Ти показав, де «від тебе». Будь-яка зміна кроків 1–3 скидає напрям, тому його задають наприкінці.</li>
+          </ol>
+          <p><b>Коли повторювати:</b></p>
+          <ul class="cg-when">
+            <li>Модель повільно «попливла» вбік або ти оновив сторінку чи заходив в інші розділи (крім «Зараз»): повтори лише крок 4. Це нормально, бо напрям тримається тільки на гіроскопі.</li>
+            <li>У спокої модель стоїть криво: кроки 3 і 4.</li>
+            <li>Модель нахиляється не в той бік: почни з кроку 1 і пройди всі.</li>
+          </ul>
+          <p class="note" id="cg-summary-saved"></p>
+        </div>
+
+        <div class="cg-foot">
+          <button type="button" class="btn ghost" id="cg-back" data-go="start">← Назад</button>
+          <button type="button" class="btn" id="cg-next" data-go="axes">Далі →</button>
+        </div>
+      </div>
+
+      <!-- рідко потрібне -->
+      <details class="cg-extra">
+        <summary>Додатково: калібрування для даних із лога</summary>
+        <p class="note"><b>Для 3D-моделі це не потрібно.</b> Тут вимірюються похибки гіроскопа й другого акселерометра (ADXL345), щоб правильніше працювали розділ «Рух» і перевірка спокою. Поклади плату на тверду поверхню, зачекай стільки секунд, скільки вибрав, і натисни кнопку: беруться останні секунди запису. Після зміни температури більш ніж на 5 °C варто повторити.</p>
         <form id="cal-form" class="form">
           <div class="row">
             <label>Скільки секунд вимірювати
@@ -198,13 +270,35 @@
           </div>
           <div class="row">
             <button type="submit" class="btn primary" id="cal-run">Калібрувати за останні секунди</button>
-            <button type="button" class="btn" id="cal-reset">Скинути калібрування</button>
+            <button type="button" class="btn" id="cal-reset">Скинути калібрування лога</button>
           </div>
-          <p class="note">Постав плату на тверду поверхню й не торкайся її весь час вимірювання; дашборд бере останні N секунд, тож спершу почекай стільки ж. Якщо плата рухалась чи тремтіла, калібрування відхилиться з поясненням. Зсув нуля гіроскопа «пливе» з температурою: після зміни більш як на 5 °C калібруй знову.</p>
         </form>
         <p class="result" id="cal-result" role="status"></p>
         <dl class="facts" id="cal-facts"></dl>
-      </section>
+        <h3>Чи стоїть плата зараз</h3>
+        <ul class="checks" id="cal-checks"></ul>
+        <p class="result" id="cal-verdict"></p>
+        <h3>Поточні показання</h3>
+        <div class="table-wrap"><table id="cal-live"><thead><tr><th>Величина</th><th>Сире значення</th><th>З поправкою</th><th>Має бути в спокої</th></tr></thead><tbody></tbody></table></div>
+      </details>
+
+      <details class="cg-extra">
+        <summary>Додатково: усі сигнали світлодіодів і стирання калібрування</summary>
+        <table class="legend" id="led-legend">
+          <thead><tr><th>Світлодіоди</th><th>Що відбувається</th><th>Що робити</th></tr></thead>
+          <tbody>
+            <tr><td><span class="ld all blink">1 2 3</span> усі разом блимають</td><td>калібрування чекає</td><td>перекладай плату, потім тримай нерухомо</td></tr>
+            <tr><td><span class="ld chase">1 → 2 → 3</span> по черзі</td><td>іде запис або вимірювання обертів</td><td>на кроці 1 не рухай, на кроці 2 крути</td></tr>
+            <tr><td><span class="ld all solid">1 2 3</span> усі горять коротко</td><td>положення прийнято</td><td>чекай наступної підказки</td></tr>
+            <tr><td><span class="ld err">1 ↔ 3</span> швидко по черзі</td><td><b>не вийшло</b></td><td>майстер повторить; після 3 невдач зупиниться</td></tr>
+            <tr><td><span class="ld chase">1 → 2 → 3 → 2 → 1</span> і всі горять</td><td>крок успішний</td><td>нічого</td></tr>
+            <tr><td><span class="ld off">усі погашені</span></td><td>майстер завершився, запис повернувся</td><td>нічого</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Поза калібруванням: <b>1</b> горить до першого руху, <b>2</b> під час руху, <b>3</b> після зупинки, <b>усі три</b> разом означають паузу запису кнопкою на платі.</p>
+        <p class="note">Стирання прибирає кроки 1, 2 і 3. Зазвичай це не потрібно: пройти крок заново можна і без стирання.</p>
+        <button type="button" class="btn danger" id="ori-reset">Стерти калібрування осей</button>
+      </details>
     </section>
 
     <!-- Керування -->
@@ -320,6 +414,7 @@
 <script src="/static/board3d.js"></script>
 <script src="/static/views.js"></script>
 <script src="/static/live.js"></script>
+<script src="/static/calib.js"></script>
 <script src="/static/app.js"></script>
 </body>
 </html>

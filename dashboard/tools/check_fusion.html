@@ -9,12 +9,20 @@
 <script>
 "use strict";
 var F = window.LiveFusion, dt = 0.03, out = document.getElementById("out"), fails = 0;
-function run(f, seconds, fn) { var n = Math.round(seconds / dt); for (var i = 0; i < n; i++) f.push(Object.assign({ t: (f.t == null ? 0 : f.t) + dt }, fn(i * dt))); }
+// f.yaw (градуси) рахується тут: накопичений поворот напряму f.heading() навколо вертикалі
+function run(f, seconds, fn) {
+  var n = Math.round(seconds / dt);
+  for (var i = 0; i < n; i++) {
+    f.push(Object.assign({ t: (f.t == null ? 0 : f.t) + dt }, fn(i * dt)));
+    var h = f.heading(), d = f.prevH == null ? 0 : Math.atan2(Math.sin(h - f.prevH), Math.cos(h - f.prevH));
+    f.prevH = h; f.yaw = (f.yaw || 0) + d * 180 / Math.PI;
+  }
+}
 function check(name, cond, detail) { if (!cond) fails++; out.innerHTML += '<span class="' + (cond ? "pass" : "fail") + '">' + (cond ? "PASS " : "FAIL ") + "</span>" + name + "  | " + detail + "\n"; }
 var flat = { ax: 0, ay: 0, az: 1, gx: 0, gy: 0, gz: 0 }, f;
 
 f = new F(); run(f, 3, function () { return { ax: 0.15, ay: -0.07, az: 0.94, gx: -3.7, gy: 0.4, gz: -1.0 }; });
-check("спокій: нуль гіроскопа вгадано, обертання й швидкість 0", Math.abs(f.yaw) < 0.5 && f.v === 0 && f.still, "yaw=" + f.yaw.toFixed(2) + " still=" + f.still);
+check("спокій: нуль гіроскопа вгадано, обертання 0", Math.abs(f.yaw) < 0.5 && f.still, "yaw=" + f.yaw.toFixed(2) + " still=" + f.still);
 
 f = new F(); run(f, 2, function () { return flat; }); var y0 = f.yaw; run(f, 4, function () { return Object.assign({}, flat, { gz: 90 }); });
 check("обертання навколо Z 90 °/с × 4 с = 360°", Math.abs(f.yaw - y0 - 360) < 3, (f.yaw - y0).toFixed(1));
@@ -27,14 +35,16 @@ run(f, 1, function (t) { var th = 30 * Math.PI / 180 * Math.min(1, (t + dt)); re
 run(f, 2, function () { return { ax: -0.5, ay: 0, az: Math.cos(Math.PI / 6), gx: 0, gy: 0, gz: 0 }; });
 check("нахил 30° навколо Y: вектор «вгору» (−0,5; 0; 0,866)", Math.abs(f.up[0] + 0.5) < 0.01 && Math.abs(f.up[2] - 0.866) < 0.01, f.up.map(function (x) { return x.toFixed(3); }).join("; "));
 
-f = new F(); run(f, 2, function () { return flat; }); run(f, 0.5, function () { return Object.assign({}, flat, { az: 1.3 }); }); var vpk = f.v;
-run(f, 0.5, function () { return Object.assign({}, flat, { az: 0.7 }); });
-check("підйом (+0,3 g 0,5 с): швидкість додатна, після гальмування майже 0", vpk > 1.0 && Math.abs(f.v) < 0.4, "пік " + vpk.toFixed(2) + ", кінець " + f.v.toFixed(2));
-run(f, 3, function () { return flat; });
-check("через 3 с спокою швидкість і зміщення обнулюються", f.v === 0 && Math.abs(f.z) < 0.01, "v=" + f.v + " z=" + f.z.toFixed(3));
+// прискорення по Z не залежить від того, з якого відліку почався потік: перший відлік під час руху, далі спокій
+f = new F(); run(f, 0.03, function () { return Object.assign({}, flat, { az: 0.88 }); }); run(f, 13, function () { return flat; });
+check("перший відлік під час руху, далі спокій: прискорення Z = +1,00 g", Math.abs(f.accZ - 1) < 1e-9, f.accZ.toFixed(3));
 
-f = new F(); run(f, 2, function () { return flat; }); run(f, 0.5, function () { return Object.assign({}, flat, { az: 0.7 }); });
-check("опускання (−0,3 g): швидкість від'ємна (вниз)", f.v < -1.0, f.v.toFixed(2));
+f = new F(); f.cal = { matrix: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], accel_bias: [0, 0, -0.06], accel_scale: 1, gyro_bias: [0, 0, 0] };
+run(f, 1, function () { return Object.assign({}, flat, { az: 0.94 }); });
+check("поправка калібрування акселерометра застосована: 0,94 − (−0,06) = +1,00 g", Math.abs(f.accZ - 1) < 1e-9, f.accZ.toFixed(3));
+
+f = new F(); run(f, 8, function () { return Object.assign({}, flat, { az: -1 }); });
+check("догори дриґом: −1,00 g; на графіку лишаються останні 6 с", f.accZ === -1 && f.t - f.trace[0][0] <= 6 + 1e-6, f.accZ.toFixed(2) + ", " + (f.t - f.trace[0][0]).toFixed(2) + " с");
 
 f = new F(); run(f, 2, function () { return flat; }); run(f, 2, function () { return Object.assign({}, flat, { az: 3 }); });
 check("удар/струс (|a| = 3 g): акселерометр не використовується для корекції нахилу, вектор «вгору» не стрибає", f.up[2] > 0.95, f.up.map(function (x) { return x.toFixed(2); }).join("; "));

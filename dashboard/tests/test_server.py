@@ -1,5 +1,6 @@
 import inspect
 import json
+import re
 import threading
 import unittest
 import urllib.error
@@ -49,6 +50,16 @@ class ServerTests(unittest.TestCase):
         self.assertIn(b"Motion Logger", self.get("/").read())
         self.assertIn("text/javascript", self.get("/static/app.js").headers["Content-Type"])
         self.assertIn("text/css", self.get("/static/style.css").headers["Content-Type"])
+        self.assertIn("text/javascript", self.get("/static/calib.js").headers["Content-Type"])
+        self.assertIn("image/svg+xml", self.get("/static/favicon.svg").headers["Content-Type"])
+
+    def test_every_static_file_of_the_page_is_served(self):
+        page = self.get("/").read().decode("utf-8")
+        local = re.findall(r'(?:src|href)="(/static/[^"]+)"', page)
+        self.assertIn("/static/favicon.svg", local)
+        self.assertIn("/static/calib.js", local)
+        for path in local:
+            self.assertEqual(self.get(path).status, 200, path)
 
     def test_unknown_and_traversal_paths_are_404(self):
         for path in ("/nope", "/static/../server.py", "/static/..%2fserver.py", "/static/sub/app.js", "/static/"):

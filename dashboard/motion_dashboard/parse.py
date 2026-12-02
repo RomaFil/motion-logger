@@ -25,7 +25,7 @@ MAX_CLOCK_DIFF_S = 86400.0
 # батарейкою); такому еталону не віримо й перевірку часу пропускаємо.
 PLAUSIBLE_UNIX_MS_MIN = 1735689600000  # 2025-01-01T00:00:00Z
 
-KNOWN_EVENTS = ("MOVE_START", "MOVE_STOP", "FREE_FALL", "IMPACT")
+KNOWN_EVENTS = ("MOVE_START", "MOVE_STOP", "FREE_FALL", "IMPACT", "MARK", "SHUTDOWN")   # MARK і SHUTDOWN: кнопка SW2 (src "ui")
 
 
 def parse_line(raw):

@@ -8,6 +8,9 @@ ACCEL = '{"t_ms":1000,"src":"accel","second":0,"moving":false,"avg_dev_g":0.0058
 MOVE_START = '{"t_ms":59620,"src":"accel","event":"MOVE_START"}'
 FREE_FALL = '{"t_ms":5100,"src":"accel","event":"FREE_FALL","duration_ms":100}'
 IMPACT = '{"t_ms":5400,"src":"accel","event":"IMPACT","magnitude_g":4.5000}'
+MARK_1 = '{"t_ms":2000,"src":"ui","event":"MARK","n":1}'
+MARK_2 = '{"t_ms":3000,"src":"ui","event":"MARK","n":2}'
+SHUTDOWN = '{"t_ms":9000,"src":"ui","event":"SHUTDOWN"}'
 GPS_OK = '{"t_ms":21000,"src":"gps","fix":true,"lat":50.450100,"lon":30.523400,"speed_knots":0.30,"sats":8,"utc":"2026-11-15T12:00:08Z","alt_m":180.0,"course_deg":90.0,"hdop":1.20}'
 GPS_LIMA = '{"t_ms":22000,"src":"gps","fix":true,"lat":-12.0464,"lon":-77.0428,"speed_knots":109.0,"sats":6,"utc":"2028-03-02T10:11:12Z","hdop":0.9}'
 GPS_NOFIX = '{"t_ms":3000,"src":"gps","fix":false,"sats":0}'
@@ -41,6 +44,28 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(snap["events"][2]["magnitude_g"], 4.5)
         self.assertEqual(len(snap["accel"]), 1)
         self.assertEqual(snap["boot"]["boot_id"], "aaaa")
+
+    def test_button_events_are_listed_numbered_and_counted(self):
+        self.feed(OPEN_A, ACCEL, MARK_1, MARK_2, IMPACT, SHUTDOWN)
+        snap = self.store.snapshot()
+        c = snap["counters"]
+        self.assertEqual(c["events"], {"MARK": 2, "IMPACT": 1, "SHUTDOWN": 1})
+        self.assertEqual(c["events_total"], 4)
+        names = [(e["event"], e.get("n")) for e in snap["events"]]
+        self.assertEqual(names, [("MARK", 1), ("MARK", 2), ("IMPACT", None), ("SHUTDOWN", None)])
+        self.assertEqual(snap["events"][0]["t_ms"], 2000)
+
+    def test_button_events_do_not_change_the_motion_phase(self):
+        self.feed(OPEN_A, MOVE_START)
+        self.assertEqual(self.store.snapshot()["phase"], "moving")
+        self.feed(MARK_1, SHUTDOWN)
+        self.assertEqual(self.store.snapshot()["phase"], "moving")     # позначка й вимкнення стану руху не чіпають
+
+    def test_unknown_ui_row_without_event_is_ignored(self):
+        self.feed(OPEN_A, '{"t_ms":5,"src":"ui","level":1}')
+        snap = self.store.snapshot()
+        self.assertEqual(snap["counters"]["events_total"], 0)
+        self.assertEqual(snap["counters"]["bad_lines"], 0)
 
     def test_bad_and_empty_lines_do_not_break_or_count_as_rows(self):
         r = self.feed(OPEN_A, "", ACCEL[:30], "garbage", MOVE_START)
