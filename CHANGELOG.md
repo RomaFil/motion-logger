@@ -3,6 +3,31 @@
 Фіксуємо те, що впливає на збірку образу чи поведінку на платі (вимога менторів Ajax: суттєві зміни збірки
 описувати окремо). Дрібні правки коду дивіться в `git log`.
 
+## 02.12.2026
+
+- **Образ із користувачем `motionlog` і кнопкою SW2 разом.** Гілка `feature/non-root-sw2` від `feature/non-root-user`
+  (`fb0434e`); коміт `33cacdc` з `feature/dashboard` перенесено `cherry-pick -x` (коміт `df28cc2`), інших змін з
+  `feature/dashboard` нема. Конфлікти (`S99motion_logger`, `check_init_script.sh`, `CHANGELOG.md`) розв'язано вручну, діють обидві
+  поведінки: програма стартує від `motionlog` через `su`, а наглядач від root при коді виходу 42 (довге натискання SW2) робить
+  `sync` і `poweroff`, а не перезапускає програму. Окремих прав для SW2 не додано: GPIO13 на тому самому `/dev/gpiochip0`,
+  який `prepare_access` уже віддає групі `motionlog`; `SHUTDOWN` пише від `motionlog` програма в `/data/motion.jsonl`.
+  **Код 42 крізь `su`:** BusyBox `su` не створює процесу, а виконує `exec` (`su.c` → `exec_shell` → `execv`), тож `wait` у наглядачі
+  отримує код самої програми. Перевірено на справжньому BusyBox 1.38.0 з тих самих сирців (збірка під x86_64, запуск у
+  користувацькому просторі імен, виклики `initgroups` і `setgroups` підмінені, бо там вони заборонені): коди 0, 1, 3, 42 і 255
+  дійшли без змін, параметри з тире (`--iio`, `--log-max-mb`) теж; зміну uid на `motionlog` на VPS перевірити не можна (нема
+  root), aarch64-бінарник образу там не запускається. Тести: `check_init_script.sh` (82 перевірки; код 42 лише викликає `poweroff`
+  один раз, коди 1, 0 і `stop` не викликають, код 42 крізь `su motionlog` і з `MOTION_LOGGER_RUN_AS=root`), на копії без гілки
+  `code == 42` і на копії, де підмінений `su` віддає код 0, тест падає. `make test` (20 модулів, у т. ч. `test_button_gesture`,
+  `test_button2_controller`, `test_log_writer`) і `make format-check` (clang-format 23.1.1) чисті.
+  **Образ** `sdcard-2026-12-02-nonroot-sw2-df28cc2.img`, зібрано з коміту `df28cc2`, SHA-256
+  `e5a66fd6388ed0de9591c523117c67cbc8c5b32e5481de105d9a6581e11ab7ee`, 1 233 125 888 Б; `motion_logger` для aarch64 зібрано з
+  libgpiod (`GPIOD=1`) без попереджень компілятора. Перевірено без плати проти `nonroot-48dd52c` (`verify-nonroot-sw2.sh`,
+  FAIL=0): розмітка 32 МБ + 120 МБ + 1 ГБ, `Image`, DTB, overlay, `config.txt`, `cmdline.txt`, `S01…S50`, `passwd`, `group`,
+  `etc/default/motion_logger` збігаються побайтово; відрізняються `boot.scr` і `u-boot.bin` (дата збірки), `etc/shadow` (сіль
+  пароля root), `S99motion_logger` і `motion_logger` (у ньому є `--ui-no-button2`, рядки `MARK` і `SHUTDOWN`).
+  **На платі цей образ не перевірено** (SW2 і `SHUTDOWN` перевірялись 01.12.2026 лише в старому образі: програма від root,
+  поставлена вручну); не підтверджено, чи чисто демонтуються файлові системи при `poweroff`.
+
 ## 01.12.2026
 
 - **Друга кнопка SW2 (GPIO13): коротке натискання ставить позначку, довге (3 с) безпечно вимикає плату.** Нове джерело
