@@ -17,10 +17,9 @@ enable_rp1_uart=1
 dtparam=i2c_arm=on
 dtparam=spi=on
 
-# Датчики: власний оверлей board/motion_logger/dts/motion-logger-sensors.dts (MPU6050 на I2C1, ADXL345 на
-# SPI0 CE0, драйвери ядра IIO) і UART2 (GPIO4/5) для GPS. Оверлеї збирає і кладе в образ post-image.sh.
+# Власний оверлей board/motion_logger/dts/motion-logger-sensors.dts: MPU6050 на I2C1, ADXL345 на SPI0 CE0
+# (драйвери ядра IIO) і UART2 (GPIO4/5) для GPS. Його збирає і кладе в образ post-image.sh.
 dtoverlay=motion-logger-sensors
-dtoverlay=uart2-pi5
 
 # Середній світлодіод (світлодіод 2) висить на GPIO6, а GPIO0-8 після старту прошивки мають підтяжку до
 # живлення («ip» у pinctrl): крізь неї йде слабкий струм і світлодіод ледь тліє. Тримаємо лінію виходом із

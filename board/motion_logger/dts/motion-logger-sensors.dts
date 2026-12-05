@@ -1,10 +1,11 @@
 /*
- * Overlay Motion Logger: описує датчики на платі для драйверів ядра (IIO).
+ * Overlay Motion Logger: описує те, що підключено до Pi: датчики для драйверів ядра (IIO) і UART для GPS.
  *   - I2C1 (GPIO2/3): MPU6050 з модуля GY-87 за адресою 0x68;
- *   - SPI0, CE0 (GPIO8): ADXL345 з модуля GY-291.
+ *   - SPI0, CE0 (GPIO8): ADXL345 з модуля GY-291;
+ *   - UART2 (GPIO4 TX, GPIO5 RX): GPS NEO-6M, /dev/ttyAMA2.
  * Збирається post-image.sh (dtc -@) у overlays/motion-logger-sensors.dtbo, вмикається рядком
- * dtoverlay=motion-logger-sensors у config.txt. Мітки i2c1, spi0, spidev0 беруться з __symbols__
- * базового bcm2712d0-rpi-5-b.dtb.
+ * dtoverlay=motion-logger-sensors у config.txt. Мітки i2c1, spi0, spidev0, uart2, uart2_pins беруться
+ * з __symbols__ базового bcm2712d0-rpi-5-b.dtb.
  */
 /dts-v1/;
 /plugin/;
@@ -58,6 +59,19 @@
 		target = <&spidev0>;
 		__overlay__ {
 			status = "disabled";
+		};
+	};
+
+	/*
+	 * UART2 для GPS NEO-6M (9600 8N1, швидкість задає застосунок). Те саме, що робить стоковий overlay
+	 * uart2-pi5, але тут: щоб уся потрібна конфігурація заліза була видна в одному нашому файлі.
+	 * Ліній RTS/CTS модуль не має, тому лише пара TX/RX (uart2_pins: GPIO4 і GPIO5).
+	 */
+	fragment@3 {
+		target = <&uart2>;
+		__overlay__ {
+			status = "okay";
+			pinctrl-0 = <&uart2_pins>;
 		};
 	};
 };
