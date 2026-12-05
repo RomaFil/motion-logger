@@ -4,13 +4,14 @@
  *
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що все пройшло.
  */
+#include "button2_controller.h"
+
+#include "check.h"
+
 #include <errno.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
-
-#include "button2_controller.h"
-#include "check.h"
 
 #define MAX_OVERLAYS 32
 

@@ -5,10 +5,10 @@
 #ifndef SAMPLE_UTIL_H
 #define SAMPLE_UTIL_H
 
-#include <stdint.h>
-
 #include "ring_buffer.h"
 #include "sensor.h"
+
+#include <stdint.h>
 
 /* Запис імітатора з числом value і нульовим часом. */
 static inline struct sample make_sim_sample(int32_t value)

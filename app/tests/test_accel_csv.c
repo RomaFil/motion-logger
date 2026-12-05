@@ -5,13 +5,14 @@
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що всі
  * перевірки пройшли. Заліза не потрібно.
  */
+#include "accel_csv.h"
+
+#include "check.h"
+
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
-
-#include "accel_csv.h"
-#include "check.h"
 
 /* Допустима різниця при порівнянні дробових чисел. */
 #define TOLERANCE 0.000001

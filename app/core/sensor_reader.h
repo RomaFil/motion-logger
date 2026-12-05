@@ -12,11 +12,11 @@
 #ifndef SENSOR_READER_H
 #define SENSOR_READER_H
 
-#include <signal.h>
-#include <stddef.h>
-
 #include "ring_buffer.h"
 #include "sensor.h"
+
+#include <signal.h>
+#include <stddef.h>
 
 /**
  * @brief Скільки збоїв читання підряд терпимо, перш ніж здатися (при 100 Гц це близько 5 с).

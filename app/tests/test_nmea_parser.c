@@ -5,15 +5,16 @@
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що всі
  * перевірки пройшли. Заліза не потрібно.
  */
+#include "nmea_parser.h"
+
+#include "check.h"
+#include "nmea.h"
+
 #include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-
-#include "check.h"
-#include "nmea.h"
-#include "nmea_parser.h"
 
 /* Відомі приклади з опису NMEA (суми 47 і 6A перевірено ще в кроці 3.2). */
 #define GGA "$GPGGA,123519,4807.038,N,01131.000,E,1,08,0.9,545.4,M,46.9,M,,*47"

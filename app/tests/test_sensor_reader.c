@@ -7,16 +7,17 @@
  *
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що все пройшло.
  */
+#include "sensor_reader.h"
+
+#include "check.h"
+#include "ring_buffer.h"
+#include "sensor.h"
+
 #include <errno.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-
-#include "check.h"
-#include "ring_buffer.h"
-#include "sensor.h"
-#include "sensor_reader.h"
 
 #define SAMPLE_COUNT 5
 #define SMALL_CAPACITY 3

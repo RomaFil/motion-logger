@@ -7,6 +7,11 @@
  *
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що все пройшло.
  */
+#include "gps_reader.h"
+
+#include "check.h"
+#include "ring_buffer.h"
+
 #include <errno.h>
 #include <math.h>
 #include <pthread.h>
@@ -15,10 +20,6 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-
-#include "check.h"
-#include "gps_reader.h"
-#include "ring_buffer.h"
 
 #define EPSILON 1e-6
 #define BUFFER_CAPACITY 64

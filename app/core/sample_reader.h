@@ -17,10 +17,10 @@
 #ifndef SAMPLE_READER_H
 #define SAMPLE_READER_H
 
+#include "ring_buffer.h"
+
 #include <signal.h>
 #include <stddef.h>
-
-#include "ring_buffer.h"
 
 /** @brief Підсумок роботи читача. */
 struct sample_reader_stats {

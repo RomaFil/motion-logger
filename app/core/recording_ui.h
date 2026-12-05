@@ -14,10 +14,10 @@
 #ifndef RECORDING_UI_H
 #define RECORDING_UI_H
 
+#include "ui_io.h"
+
 #include <stdbool.h>
 #include <stdint.h>
-
-#include "ui_io.h"
 
 /** @brief Скільки мілісекунд після прийнятого натискання нові натискання ігноруються. */
 #define RECORDING_UI_DEBOUNCE_MS 200

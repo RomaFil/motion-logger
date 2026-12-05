@@ -30,11 +30,11 @@
 #ifndef GPIOD_UI_H
 #define GPIOD_UI_H
 
-#include <pthread.h>
-#include <stdbool.h>
-
 #include "button_filter.h"
 #include "ui_io.h"
+
+#include <pthread.h>
+#include <stdbool.h>
 
 /** @brief Скільки мілісекунд після події чекати, поки контакт заспокоїться, перед читанням рівня.
  */

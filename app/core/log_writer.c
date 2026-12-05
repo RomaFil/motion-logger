@@ -4,6 +4,12 @@
  */
 #include "log_writer.h"
 
+#include "accel_csv.h"
+#include "io_util.h"
+#include "motion_defaults.h"
+#include "sensor.h"
+#include "utc_time.h"
+
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -14,12 +20,6 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-
-#include "accel_csv.h"
-#include "io_util.h"
-#include "motion_defaults.h"
-#include "sensor.h"
-#include "utc_time.h"
 
 /* Як довго потік спить, коли в буфері порожньо. 10 мс = не більше ~100 прокидань на секунду. */
 #define IDLE_SLEEP_MS 10

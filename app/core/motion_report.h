@@ -14,13 +14,13 @@
 #ifndef MOTION_REPORT_H
 #define MOTION_REPORT_H
 
-#include <stdbool.h>
-#include <stddef.h>
-#include <stdint.h>
-
 #include "accel_csv.h"
 #include "motion_events.h"
 #include "motion_filter.h"
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 /** @brief Підсумок однієї секунди запису. */
 struct motion_report_row {

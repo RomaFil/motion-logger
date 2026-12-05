@@ -6,6 +6,12 @@
  * Код виходу 0 означає, що всі перевірки пройшли. Лог-файли тест створює в /tmp
  * і видаляє сам.
  */
+#include "log_writer.h"
+
+#include "check.h"
+#include "ring_buffer.h"
+#include "sample_util.h"
+
 #include <errno.h>
 #include <math.h>
 #include <pthread.h>
@@ -18,11 +24,6 @@
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-
-#include "check.h"
-#include "log_writer.h"
-#include "ring_buffer.h"
-#include "sample_util.h"
 
 #define SMALL_CAPACITY 8
 #define PREFILLED_SAMPLES 1000

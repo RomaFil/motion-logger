@@ -17,12 +17,12 @@
 #ifndef BUTTON2_CONTROLLER_H
 #define BUTTON2_CONTROLLER_H
 
+#include "button_gesture.h"
+#include "ui_io.h"
+
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
-
-#include "button_gesture.h"
-#include "ui_io.h"
 
 /** @brief Скільки мілісекунд горять усі світлодіоди після короткого натискання. */
 #define BUTTON2_FLASH_MS 150

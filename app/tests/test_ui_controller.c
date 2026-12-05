@@ -4,13 +4,14 @@
  *
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що все пройшло.
  */
+#include "ui_controller.h"
+
+#include "check.h"
+
 #include <errno.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
-
-#include "check.h"
-#include "ui_controller.h"
 
 #define MAX_VIEWS 16
 

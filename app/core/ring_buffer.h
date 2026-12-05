@@ -22,12 +22,12 @@
 #ifndef RING_BUFFER_H
 #define RING_BUFFER_H
 
+#include "sensor.h"
+
 #include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
-#include "sensor.h"
 
 /**
  * @brief Стан кільцевого буфера. Поля змінюй лише через функції ring_buffer_*.

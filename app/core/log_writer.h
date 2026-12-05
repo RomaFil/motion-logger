@@ -60,16 +60,16 @@
 #ifndef LOG_WRITER_H
 #define LOG_WRITER_H
 
+#include "impact_detector.h"
+#include "motion_events.h"
+#include "motion_report.h"
+#include "ring_buffer.h"
+
 #include <pthread.h>
 #include <stdatomic.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
-
-#include "impact_detector.h"
-#include "motion_events.h"
-#include "motion_report.h"
-#include "ring_buffer.h"
 
 /** @brief Найбільша довжина імені джерела разом із завершальним нулем. */
 #define LOG_WRITER_SOURCE_SIZE 16

@@ -4,13 +4,13 @@
  */
 #include "sample_reader.h"
 
+#include "io_util.h"
+
 #include <errno.h>
 #include <stdint.h>
 #include <string.h>
 #include <sys/epoll.h>
 #include <unistd.h>
-
-#include "io_util.h"
 
 /* Як часто прокидаємось перевірити прапорець зупинки, якщо даних нема. */
 #define POLL_TIMEOUT_MS 100

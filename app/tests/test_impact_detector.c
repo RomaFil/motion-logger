@@ -4,13 +4,14 @@
  *
  * Відліки подаються з частотою 100 Гц (крок 10 мс), як це робить драйвер IIO. Запуск: make test.
  */
+#include "impact_detector.h"
+
+#include "check.h"
+
 #include <errno.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdio.h>
-
-#include "check.h"
-#include "impact_detector.h"
 
 #define STEP_MS 10
 

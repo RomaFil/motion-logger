@@ -9,12 +9,12 @@
 #ifndef UI_CONTROLLER_H
 #define UI_CONTROLLER_H
 
+#include "recording_ui.h"
+#include "ui_io.h"
+
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
-
-#include "recording_ui.h"
-#include "ui_io.h"
 
 /** @brief Як контролер керує рештою програми. */
 struct ui_hooks {

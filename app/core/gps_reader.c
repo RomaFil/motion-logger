@@ -4,15 +4,15 @@
  */
 #include "gps_reader.h"
 
+#include "io_util.h"
+#include "nmea_parser.h"
+#include "utc_time.h"
+
 #include <errno.h>
 #include <stdbool.h>
 #include <string.h>
 #include <sys/epoll.h>
 #include <unistd.h>
-
-#include "io_util.h"
-#include "nmea_parser.h"
-#include "utc_time.h"
 
 /* Як часто прокидаємось перевірити прапорець зупинки, якщо даних нема. */
 #define POLL_TIMEOUT_MS 100

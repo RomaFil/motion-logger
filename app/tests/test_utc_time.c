@@ -4,12 +4,13 @@
  *
  * Еталонні числа пораховано незалежно (Python, datetime). Запуск: make test.
  */
+#include "utc_time.h"
+
+#include "check.h"
+
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-
-#include "check.h"
-#include "utc_time.h"
 
 /* Скільки перевірок не пройшло. main повертає це як код виходу. */
 static int failures;

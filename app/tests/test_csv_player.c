@@ -6,16 +6,17 @@
  * Запуск: make test (звичайний) або make test-tsan. Тимчасові файли тест створює в /tmp
  * і видаляє сам.
  */
+#include "csv_player.h"
+
+#include "check.h"
+#include "io_util.h"
+
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-#include "check.h"
-#include "csv_player.h"
-#include "io_util.h"
 
 #define TEMP_PATH_SIZE 32
 #define PACED_DURATION_MS 150

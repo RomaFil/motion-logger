@@ -20,10 +20,10 @@
 #ifndef IIO_ACCEL_H
 #define IIO_ACCEL_H
 
+#include "sensor.h"
+
 #include <stddef.h>
 #include <stdint.h>
-
-#include "sensor.h"
 
 /** @brief Найбільша довжина шляху до файлу в каталозі пристрою IIO. */
 #define IIO_ACCEL_PATH_SIZE 256

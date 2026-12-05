@@ -5,13 +5,14 @@
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що всі
  * перевірки пройшли. Заліза не потрібно.
  */
+#include "nmea.h"
+
+#include "check.h"
+
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
-
-#include "check.h"
-#include "nmea.h"
 
 /*
  * Три правильні рядки з опису протоколу NMEA (суми 47, 6A, 1D) перераховано вручну

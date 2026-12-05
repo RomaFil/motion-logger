@@ -5,10 +5,11 @@
  *
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що все пройшло.
  */
-#include <stdio.h>
-
 #include "button_filter.h"
+
 #include "check.h"
+
+#include <stdio.h>
 
 /* Скільки перевірок не пройшло. main повертає це як код виходу. */
 static int failures;

@@ -4,6 +4,8 @@
  */
 #include "iio_accel.h"
 
+#include "io_util.h"
+
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -14,8 +16,6 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-
-#include "io_util.h"
 
 #define AXES 3
 #define MSEC_PER_SEC 1000

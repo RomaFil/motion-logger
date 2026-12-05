@@ -6,16 +6,17 @@
  * Код виходу 0 означає, що всі перевірки пройшли. Тести не потребують заліза
  * й працюють на ноутбуці.
  */
+#include "ring_buffer.h"
+
+#include "check.h"
+#include "sample_util.h"
+
 #include <errno.h>
 #include <pthread.h>
 #include <sched.h>
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-
-#include "check.h"
-#include "ring_buffer.h"
-#include "sample_util.h"
 
 #define TEN_ITEMS 10
 #define SMALL_CAPACITY 3

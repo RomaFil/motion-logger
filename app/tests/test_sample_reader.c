@@ -5,18 +5,19 @@
  * Запуск: make test (звичайний) або make test-tsan (з перевіркою гонок даних).
  * Код виходу 0 означає, що всі перевірки пройшли. Заліза не потрібно.
  */
+#include "sample_reader.h"
+
+#include "check.h"
+#include "io_util.h"
+#include "ring_buffer.h"
+#include "sample_util.h"
+
 #include <errno.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdint.h>
 #include <string.h>
 #include <unistd.h>
-
-#include "check.h"
-#include "io_util.h"
-#include "ring_buffer.h"
-#include "sample_reader.h"
-#include "sample_util.h"
 
 #define MANY_SAMPLES 1000
 #define DRIBBLE_SAMPLES 200

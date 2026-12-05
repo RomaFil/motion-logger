@@ -16,18 +16,18 @@
  * Інструмент слугує для кроку 3.5: підібрати поріг і вікно так, щоб таблиця збігалась з тим,
  * що відбувалось насправді (див. tests/data/ground_truth.txt).
  */
+#include "accel_csv.h"
+#include "motion_defaults.h"
+#include "motion_report.h"
+#include "nmea.h"
+#include "nmea_parser.h"
+
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-#include "accel_csv.h"
-#include "motion_defaults.h"
-#include "motion_report.h"
-#include "nmea.h"
-#include "nmea_parser.h"
 
 #define DEFAULT_WINDOW MOTION_DEFAULT_WINDOW
 #define DEFAULT_THRESHOLD_G MOTION_DEFAULT_THRESHOLD_G

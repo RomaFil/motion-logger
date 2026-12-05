@@ -9,11 +9,11 @@
  */
 #include "nmea_parser.h"
 
+#include "nmea.h"
+
 #include <errno.h>
 #include <stdlib.h>
 #include <string.h>
-
-#include "nmea.h"
 
 #define MAX_FIELDS 20
 #define SENTENCE_ID_LENGTH 5 /* talker (2 літери) + тип (3 літери), наприклад GPRMC */

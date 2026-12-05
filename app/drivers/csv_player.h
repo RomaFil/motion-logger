@@ -17,11 +17,11 @@
 #ifndef CSV_PLAYER_H
 #define CSV_PLAYER_H
 
+#include "sensor.h"
+
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
-
-#include "sensor.h"
 
 /** @brief Стан програвача. Поля змінюй лише через функції csv_player_*. */
 struct csv_player {

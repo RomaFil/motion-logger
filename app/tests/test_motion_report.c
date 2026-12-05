@@ -5,15 +5,16 @@
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що всі
  * перевірки пройшли. Заліза не потрібно: "сигнал" обчислюється формулами.
  */
+#include "motion_report.h"
+
+#include "accel_csv.h"
+#include "check.h"
+
 #include <errno.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
-
-#include "accel_csv.h"
-#include "check.h"
-#include "motion_report.h"
 
 #define WINDOW 10
 #define THRESHOLD 0.05

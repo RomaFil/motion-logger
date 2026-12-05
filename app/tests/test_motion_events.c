@@ -5,12 +5,13 @@
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що всі
  * перевірки пройшли. Заліза не потрібно.
  */
+#include "motion_events.h"
+
+#include "check.h"
+
 #include <errno.h>
 #include <stdbool.h>
 #include <stdio.h>
-
-#include "check.h"
-#include "motion_events.h"
 
 #define CONFIRM 3
 

@@ -17,9 +17,9 @@
 #ifndef ACCEL_CSV_H
 #define ACCEL_CSV_H
 
-#include <stdint.h>
-
 #include "sensor.h"
+
+#include <stdint.h>
 
 /** @brief Найбільша довжина рядка CSV разом з кінцем рядка і завершальним нулем. */
 #define ACCEL_CSV_MAX_LINE 128

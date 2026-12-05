@@ -9,14 +9,15 @@
  * motion_filter.h), тому "рух" у тестах це ЗМІНИ довжини, а не стале значення. Перший відлік
  * задає середнє: його відхилення нуль, а наступний відлік порівнюється з цим середнім.
  */
+#include "motion_filter.h"
+
+#include "check.h"
+
 #include <errno.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdio.h>
-
-#include "check.h"
-#include "motion_filter.h"
 
 /* Вікно з трекера: ~10 відліків (0,1 с при 100 відліках на секунду). */
 #define WINDOW 10

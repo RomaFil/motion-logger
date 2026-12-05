@@ -40,16 +40,6 @@
  * Це єдине місце, яке знає і про ядро (core/), і про драйвери (drivers/): ядро працює лише з
  * інтерфейсом struct sensor і дескрипторами.
  */
-#include <errno.h>
-#include <pthread.h>
-#include <signal.h>
-#include <stdbool.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-
 #include "button2_controller.h"
 #include "csv_player.h"
 #include "gps_reader.h"
@@ -64,6 +54,16 @@
 #ifdef HAVE_GPIOD
 #include "gpiod_ui.h"
 #endif
+
+#include <errno.h>
+#include <pthread.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
 #define BUFFER_CAPACITY 4096
 /* Найбільше задач одночасно: основний акселерометр, --iio-aux, --iio-gyro, --gps і --ui-gpio

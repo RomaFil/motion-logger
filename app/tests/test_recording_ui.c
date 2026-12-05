@@ -4,10 +4,11 @@
  *
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що все пройшло.
  */
-#include <stdio.h>
+#include "recording_ui.h"
 
 #include "check.h"
-#include "recording_ui.h"
+
+#include <stdio.h>
 
 /* Скільки перевірок не пройшло. main повертає це як код виходу. */
 static int failures;

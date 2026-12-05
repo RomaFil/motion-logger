@@ -11,6 +11,8 @@
  *
  * Числа йдуть по порядку, щоб читач міг перевірити, що нічого не загубилось.
  */
+#include "io_util.h"
+
 #include <errno.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -18,8 +20,6 @@
 #include <string.h>
 #include <time.h>
 #include <unistd.h>
-
-#include "io_util.h"
 
 #define SAMPLE_PERIOD_MS 10
 #define NSEC_PER_MSEC 1000000L

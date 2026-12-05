@@ -21,10 +21,10 @@
 #ifndef GPS_READER_H
 #define GPS_READER_H
 
+#include "ring_buffer.h"
+
 #include <signal.h>
 #include <stddef.h>
-
-#include "ring_buffer.h"
 
 /** @brief Найбільша довжина рядка NMEA разом із кінцем рядка (стандарт обмежує 82 символами). */
 #define GPS_READER_LINE_MAX 128

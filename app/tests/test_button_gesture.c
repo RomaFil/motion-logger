@@ -4,11 +4,12 @@
  *
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що все пройшло.
  */
+#include "button_gesture.h"
+
+#include "check.h"
+
 #include <stdbool.h>
 #include <stdio.h>
-
-#include "button_gesture.h"
-#include "check.h"
 
 /* Скільки перевірок не пройшло. main повертає це як код виходу. */
 static int failures;

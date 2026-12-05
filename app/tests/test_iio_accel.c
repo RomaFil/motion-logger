@@ -8,6 +8,11 @@
  *
  * Запуск: make test (звичайний) або make test-tsan. Код виходу 0 означає, що все пройшло.
  */
+#include "iio_accel.h"
+
+#include "check.h"
+#include "io_util.h"
+
 #include <errno.h>
 #include <math.h>
 #include <stdint.h>
@@ -16,10 +21,6 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-#include "check.h"
-#include "iio_accel.h"
-#include "io_util.h"
 
 #define EPSILON 1e-9
 #define STANDARD_GRAVITY_MS2 "9.80665"

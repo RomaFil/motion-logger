@@ -4,12 +4,12 @@
  */
 #include "csv_player.h"
 
+#include "accel_csv.h"
+#include "io_util.h"
+
 #include <errno.h>
 #include <math.h>
 #include <time.h>
-
-#include "accel_csv.h"
-#include "io_util.h"
 
 #define MSEC_PER_SEC 1000
 #define NSEC_PER_MSEC 1000000L
