@@ -65,7 +65,7 @@ static void test_empty_payload_has_zero_checksum(void)
 
 static void test_compute_checksum_matches_known_value(void)
 {
-	const char payload[] = "GPGLL,4916.45,N,12311.12,W,225444,A,";
+	static const char payload[] = "GPGLL,4916.45,N,12311.12,W,225444,A,";
 
 	CHECK(nmea_compute_checksum(payload, strlen(payload)) == 0x1D);
 	/* Тільки перші два символи "GP": 'G' ^ 'P' = 0x47 ^ 0x50 = 0x17. */
@@ -96,7 +96,7 @@ static void test_glued_sentences_are_invalid(void)
 static void test_too_long_sentence_is_invalid(void)
 {
 	char sentence[NMEA_MAX_SENTENCE_LENGTH + 20];
-	const char tail[] = "*00";
+	static const char tail[] = "*00";
 	size_t body_length = NMEA_MAX_SENTENCE_LENGTH + 5;
 
 	sentence[0] = '$';
@@ -109,7 +109,8 @@ static void test_too_long_sentence_is_invalid(void)
 /* Рядок, зібраний нашим кодом із власної суми, завжди проходить перевірку. */
 static void test_generated_sentences_round_trip(void)
 {
-	const char *bodies[] = {"GPGGA,,,,,,0,00,99.99,,,,,,", "GNRMC,001043.00,V,,,,,,,,,,N", "X"};
+	static const char *const bodies[] = {"GPGGA,,,,,,0,00,99.99,,,,,,",
+					     "GNRMC,001043.00,V,,,,,,,,,,N", "X"};
 	size_t i;
 
 	for (i = 0; i < sizeof(bodies) / sizeof(bodies[0]); i++) {

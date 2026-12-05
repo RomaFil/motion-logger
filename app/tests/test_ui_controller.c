@@ -60,7 +60,10 @@ static int fake_show(struct ui_io *self, enum ui_view view)
 	return 0;
 }
 
-static void fake_close(struct ui_io *self) { ((struct fake_io *)self)->closed = true; }
+static void fake_close(struct ui_io *self)
+{
+	((struct fake_io *)self)->closed = true;
+}
 
 /* Що знає «решта програми»: чи йде запис і чи є рух. */
 struct fake_app {
@@ -77,7 +80,10 @@ static void set_recording(void *context, bool recording)
 	app->recording_calls++;
 }
 
-static bool is_moving(void *context) { return ((struct fake_app *)context)->moving; }
+static bool is_moving(void *context)
+{
+	return ((struct fake_app *)context)->moving;
+}
 
 static void make_io(struct fake_io *io, const int *script, int length, volatile sig_atomic_t *stop)
 {

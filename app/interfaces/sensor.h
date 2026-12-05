@@ -19,8 +19,8 @@
 
 /** @brief Один відлік акселерометра. */
 struct accel_sample {
-	int64_t time_ms;      /**< мілісекунди за годинником датчика (для запису з файлу: від його
-				 початку) */
+	/** мілісекунди за годинником датчика (для запису з файлу: від його початку) */
+	int64_t time_ms;
 	double x_g;	      /**< прискорення по X, g */
 	double y_g;	      /**< прискорення по Y, g */
 	double z_g;	      /**< прискорення по Z, g */
@@ -34,10 +34,10 @@ enum sample_source {
 	SAMPLE_SOURCE_ACCEL,  /**< основний акселерометр: три осі в g, з нього рахується рух */
 	SAMPLE_SOURCE_ACCEL2, /**< додатковий акселерометр: три осі в g, лише для журналу */
 	SAMPLE_SOURCE_GPS,    /**< GPS: позиція й швидкість (розібраний рядок RMC) */
-	SAMPLE_SOURCE_GYRO, /**< гіроскоп: x_g, y_g, z_g тут у градусах за секунду, плюс температура
-			     */
-	SAMPLE_SOURCE_UI, /**< друга кнопка: подія в полі value (SAMPLE_UI_MARK, SAMPLE_UI_SHUTDOWN)
-			   */
+	/** гіроскоп: x_g, y_g, z_g тут у градусах за секунду, плюс температура */
+	SAMPLE_SOURCE_GYRO,
+	/** друга кнопка: подія в полі value (SAMPLE_UI_MARK, SAMPLE_UI_SHUTDOWN) */
+	SAMPLE_SOURCE_UI,
 };
 
 /** @brief Подія другої кнопки (поле value запису SAMPLE_SOURCE_UI): коротке натискання. */
@@ -64,9 +64,9 @@ struct sample {
 	double latitude_deg;  /**< (лише GPS, коли gps_fix) десяткові градуси, південь мінусом */
 	double longitude_deg; /**< (лише GPS, коли gps_fix) десяткові градуси, захід мінусом */
 	double speed_knots;   /**< (лише GPS, коли gps_fix) вузли */
-	int satellites; /**< (лише GPS) скільки супутників у останньому GGA, або -1, якщо ще не було
-			 */
-	bool has_utc;	/**< (лише GPS, коли gps_fix) чи є дата й час UTC з рядка RMC */
+	/** (лише GPS) скільки супутників у останньому GGA, або -1, якщо ще не було */
+	int satellites;
+	bool has_utc;	      /**< (лише GPS, коли gps_fix) чи є дата й час UTC з рядка RMC */
 	int64_t utc_epoch_s;  /**< секунди з 1970-01-01T00:00:00Z, коли has_utc */
 	bool has_course;      /**< (лише GPS, коли gps_fix) чи є курс */
 	double course_deg;    /**< курс відносно півночі, градуси */

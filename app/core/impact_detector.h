@@ -46,8 +46,8 @@ enum impact_event_kind {
 /** @brief Результат обробки одного відліку. */
 struct impact_event {
 	enum impact_event_kind kind;
-	double magnitude_g;  /**< IMPACT: |a| у момент удару; FREE_FALL: |a| на відліку, що закрив
-				поріг */
+	/** IMPACT: |a| у момент удару; FREE_FALL: |a| на відліку, що закрив поріг */
+	double magnitude_g;
 	int64_t duration_ms; /**< FREE_FALL: скільки вже триває невагомість; IMPACT: 0 */
 };
 

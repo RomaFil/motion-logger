@@ -35,7 +35,8 @@
 #define UI_SOURCE_NAME "ui"
 
 /* Додатковий акселерометр пишемо не частіше за цей інтервал: 100 відліків на секунду в лог не
- * потрібні. */
+ * потрібні.
+ */
 #define AUX_PERIOD_MS 1000
 /* Гіроскоп теж не частіше за цей інтервал. */
 #define GYRO_PERIOD_MS 1000
@@ -270,7 +271,8 @@ int log_writer_format_gps(char *out, size_t size, const struct sample *sample)
 	used = (size_t)length;
 
 	/* Необов'язкові поля йдуть ПІСЛЯ основних і лише коли відомі: старі розбирачі лога їх не
-	 * бачать. */
+	 * бачать.
+	 */
 	if (sample->has_utc) {
 		char text[UTC_TIME_TEXT_SIZE];
 
@@ -406,7 +408,8 @@ void log_writer_set_paused(struct log_writer *lw, bool paused)
 		return;
 	if (!paused) {
 		/* Спершу скидання, потім зняття паузи. Ознаку руху скидаємо одразу: поки записувач
-		 * дійде до першого відліку, світлодіоди не повинні показувати рух до паузи. */
+		 * дійде до першого відліку, світлодіоди не повинні показувати рух до паузи.
+		 */
 		atomic_store(&lw->moving, false);
 		atomic_store(&lw->needs_reset, true);
 	}
@@ -573,7 +576,8 @@ static void write_sim_sample(struct log_writer *lw, const struct sample *item)
 }
 
 /* Відлік основного акселерометра: у лог іде підсумок секунди й подія «рух почався / закінчився»,
- * сам відлік ні. */
+ * сам відлік ні.
+ */
 static void write_accel_sample(struct log_writer *lw, const struct sample *item)
 {
 	struct accel_sample accel = {

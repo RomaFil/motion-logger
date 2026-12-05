@@ -133,4 +133,7 @@ static int parse_signed_decimal(const char *text, double *number)
 	return 0;
 }
 
-static bool is_digit(char c) { return c >= '0' && c <= '9'; }
+static bool is_digit(char c)
+{
+	return c >= '0' && c <= '9';
+}

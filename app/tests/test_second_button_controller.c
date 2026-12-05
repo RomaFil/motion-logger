@@ -67,9 +67,15 @@ struct fake_app {
 	int shutdowns;
 };
 
-static void on_mark(void *context) { ((struct fake_app *)context)->marks++; }
+static void on_mark(void *context)
+{
+	((struct fake_app *)context)->marks++;
+}
 
-static void on_shutdown(void *context) { ((struct fake_app *)context)->shutdowns++; }
+static void on_shutdown(void *context)
+{
+	((struct fake_app *)context)->shutdowns++;
+}
 
 static void make_io(struct fake_io *io, const int *levels, int count, volatile sig_atomic_t *stop)
 {

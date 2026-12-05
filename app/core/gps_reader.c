@@ -34,7 +34,8 @@ struct reader_state {
 	struct nmea_fix gga; /* останній розібраний GGA: висота й HDOP */
 	bool has_gga;
 	/* Для термінала (послідовного порту) read() == 0 означає «даних зараз нема», а не кінець:
-	 * порт налаштовано з VMIN = 0, VTIME = 0. Кінець даних буває лише в каналу чи файлу. */
+	 * порт налаштовано з VMIN = 0, VTIME = 0. Кінець даних буває лише в каналу чи файлу.
+	 */
 	bool zero_read_is_eof;
 };
 
@@ -198,7 +199,8 @@ static void store_gps_sample(const struct nmea_fix *fix, const struct reader_sta
 		item.longitude_deg = fix->longitude_degrees;
 		item.speed_knots = fix->has_speed ? fix->speed_knots : 0.0;
 		/* Час і дату довіряємо лише з дійсним статусом A: до фіксації модуль може віддавати
-		 * час зі своєї пам’яті, а не з супутників. */
+		 * час зі своєї пам’яті, а не з супутників.
+		 */
 		if (fix->has_time && fix->has_date) {
 			item.has_utc = true;
 			item.utc_epoch_s = utc_time_convert_to_epoch(fix->year, fix->month,

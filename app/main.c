@@ -68,7 +68,8 @@
 
 #define BUFFER_CAPACITY 4096
 /* Найбільше задач одночасно: основний акселерометр, --iio-aux, --iio-gyro, --gps і --ui-gpio
- * (потік першої кнопки й потік другої). */
+ * (потік першої кнопки й потік другої).
+ */
 #define MAX_TASKS 6
 
 /* Код виходу, яким програма просить скрипт автозапуску вимкнути плату (довге натискання SW2). */
@@ -361,8 +362,8 @@ static int parse_options(int argc, char **argv, struct options *options)
 	if (options->ui_active_low && options->ui_no_button)
 		return -EINVAL; /* полярність кнопки без кнопки не має змісту */
 	if (options->ui_chip != NULL && options->log_path == NULL) {
-		return -EINVAL; /* світлодіоди й кнопка працюють із записувачем логу: без --log
-				   нічого показувати */
+		/* світлодіоди й кнопка працюють із записувачем логу: без --log нічого показувати */
+		return -EINVAL;
 	}
 
 	return 0;
@@ -616,7 +617,7 @@ static int run_sources(const struct options *options, struct ring_buffer *buffer
 #else
 		(void)writer; /* кнопці потрібен лише збір із GPIOD=1 */
 		fprintf(stderr, "motion_logger: %s needs a build with GPIOD=1\n", UI_GPIO_OPTION);
-		result = -ENOSYS;
+		result = -ENOTSUP;
 		goto cleanup;
 #endif
 	}
@@ -717,7 +718,10 @@ static void ui_set_recording(void *context, bool recording)
 	log_writer_set_paused(context, !recording);
 }
 
-static bool ui_is_moving(void *context) { return log_writer_is_moving(context); }
+static bool ui_is_moving(void *context)
+{
+	return log_writer_is_moving(context);
+}
 
 static int run_ui_task(struct task *task)
 {
@@ -740,7 +744,10 @@ static void push_ui_event(const struct button2_context *context, int kind)
 }
 
 /* Коротке натискання: позначка в лозі (на паузі записувач її відкине). */
-static void mark_from_second_button(void *context) { push_ui_event(context, SAMPLE_UI_MARK); }
+static void mark_from_second_button(void *context)
+{
+	push_ui_event(context, SAMPLE_UI_MARK);
+}
 
 /*
  * Довге натискання: подія SHUTDOWN у лог і звичайна зупинка програми (джерела закінчують, записувач

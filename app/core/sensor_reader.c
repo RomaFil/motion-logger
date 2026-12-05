@@ -32,8 +32,8 @@ int sensor_reader_run(struct sensor *sensor, enum sample_source source, struct r
 		int result = sensor->read(sensor, &accel);
 
 		if (result == -EINTR) {
-			continue; /* сигнал перервав очікування: на початку циклу перечитаємо
-				     прапорець */
+			/* сигнал перервав очікування: на початку циклу перечитаємо прапорець */
+			continue;
 		}
 		if (result == -ENODATA)
 			return 0;

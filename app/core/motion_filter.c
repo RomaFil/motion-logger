@@ -80,7 +80,10 @@ double motion_filter_get_average(const struct motion_filter *filter)
 	return sum / (double)filter->count;
 }
 
-bool motion_filter_is_moving(const struct motion_filter *filter) { return filter->moving; }
+bool motion_filter_is_moving(const struct motion_filter *filter)
+{
+	return filter->moving;
+}
 
 /*
  * Наскільки довжина вектора прискорення відрізняється від свого повільного середнього, g.

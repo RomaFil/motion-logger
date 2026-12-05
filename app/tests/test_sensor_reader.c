@@ -154,7 +154,8 @@ static void test_interrupted_read_is_retried(void)
 }
 
 /* Постійна помилка датчика (не кінець даних і не збій шини) іде нагору одразу, а вже прийняті
- * відліки лишаються в підсумку. */
+ * відліки лишаються в підсумку.
+ */
 static void test_sensor_error_is_returned(void)
 {
 	static volatile sig_atomic_t never_stop;
@@ -274,7 +275,8 @@ static void test_full_buffer_counts_dropped_and_keeps_oldest(void)
 }
 
 /* Тип джерела з параметра потрапляє в кожен запис (додатковий акселерометр відрізняється від
- * основного). */
+ * основного).
+ */
 static void test_source_parameter_is_stored_in_every_sample(void)
 {
 	static volatile sig_atomic_t never_stop;

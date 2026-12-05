@@ -51,7 +51,8 @@ static void test_short_press_boundary_is_one_second(void)
 }
 
 /* Тримають: після кожної секунди одна подія PROGRESS, на 3 с одна LONG, далі тиша й відпускання
- * мовчить. */
+ * мовчить.
+ */
 static void test_hold_reports_progress_then_long_once(void)
 {
 	struct button_gesture g;
@@ -96,7 +97,8 @@ static void test_release_between_short_and_long_is_cancel(void)
 }
 
 /* Одне опитування може проскочити кілька секунд (процес довго не прокидався): стадія йде одним
- * стрибком. */
+ * стрибком.
+ */
 static void test_long_pause_between_polls_still_ends_in_long(void)
 {
 	struct button_gesture g;

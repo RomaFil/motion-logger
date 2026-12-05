@@ -29,7 +29,10 @@
 /* Скільки перевірок не пройшло. main повертає це як код виходу. */
 static int failures;
 
-static bool nearly_equal(double a, double b) { return a - b < TOLERANCE && b - a < TOLERANCE; }
+static bool nearly_equal(double a, double b)
+{
+	return a - b < TOLERANCE && b - a < TOLERANCE;
+}
 
 /*
  * Складає з тіла повний рядок "$тіло*СУМА": суму рахує наш же код, тож тест не залежить

@@ -38,7 +38,8 @@ int uart_port_open(const char *path, uint32_t baud)
 	tio.c_oflag = 0;
 	tio.c_lflag = 0;
 	/* 8 біт, один стоп-біт, без парності й апаратного керування потоком; ігнорувати лінії
-	 * модема (CLOCAL), вмикнути приймач (CREAD). */
+	 * модема (CLOCAL), вмикнути приймач (CREAD).
+	 */
 	tio.c_cflag = CS8 | CLOCAL | CREAD;
 	tio.c_cc[VMIN] = 0;
 	tio.c_cc[VTIME] = 0;

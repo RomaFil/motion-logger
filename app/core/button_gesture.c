@@ -12,7 +12,10 @@ void button_gesture_init(struct button_gesture *gesture)
 	gesture->pressed_ms = 0;
 }
 
-int button_gesture_get_stage(const struct button_gesture *gesture) { return gesture->stage; }
+int button_gesture_get_stage(const struct button_gesture *gesture)
+{
+	return gesture->stage;
+}
 
 /* Кнопку щойно відпустили: що це було. */
 static enum button_gesture_event handle_released_button(struct button_gesture *gesture,

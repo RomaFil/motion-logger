@@ -19,7 +19,8 @@
 static int failures;
 
 /* Подає count відліків із постійним модулем magnitude_g по осі Z, починаючи з *time_ms.
- * Повертає, скільки подій kind видано. */
+ * Повертає, скільки подій kind видано.
+ */
 static int feed(struct impact_detector *detector, int64_t *time_ms, int count, double magnitude_g,
 		enum impact_event_kind kind, struct impact_event *last)
 {

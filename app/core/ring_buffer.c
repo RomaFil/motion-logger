@@ -130,7 +130,13 @@ static size_t get_next_index(size_t index, size_t capacity)
 }
 
 /* Замок має бути вже взятий викликачем. */
-static bool is_empty_locked(const struct ring_buffer *rb) { return rb->count == 0; }
+static bool is_empty_locked(const struct ring_buffer *rb)
+{
+	return rb->count == 0;
+}
 
 /* Замок має бути вже взятий викликачем. */
-static bool is_full_locked(const struct ring_buffer *rb) { return rb->count == rb->capacity; }
+static bool is_full_locked(const struct ring_buffer *rb)
+{
+	return rb->count == rb->capacity;
+}

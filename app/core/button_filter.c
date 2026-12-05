@@ -4,7 +4,10 @@
  */
 #include "button_filter.h"
 
-void button_filter_init(struct button_filter *filter) { filter->down = false; }
+void button_filter_init(struct button_filter *filter)
+{
+	filter->down = false;
+}
 
 bool button_filter_update(struct button_filter *filter, bool active)
 {

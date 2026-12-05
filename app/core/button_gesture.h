@@ -36,12 +36,12 @@
 
 /** @brief Що сталося з кнопкою від попереднього виклику. */
 enum button_gesture_event {
-	BUTTON_GESTURE_NONE,	 /**< нічого нового */
-	BUTTON_GESTURE_PROGRESS, /**< тримають далі: нова секунда відліку (button_gesture_get_stage)
-				  */
-	BUTTON_GESTURE_SHORT,	 /**< відпустили після короткого натискання */
-	BUTTON_GESTURE_LONG,	 /**< утримання дійшло до BUTTON_GESTURE_LONG_MS */
-	BUTTON_GESTURE_CANCEL,	 /**< відпустили після секунди, але до довгого: передумав */
+	BUTTON_GESTURE_NONE, /**< нічого нового */
+	/** тримають далі: нова секунда відліку (button_gesture_get_stage) */
+	BUTTON_GESTURE_PROGRESS,
+	BUTTON_GESTURE_SHORT,  /**< відпустили після короткого натискання */
+	BUTTON_GESTURE_LONG,   /**< утримання дійшло до BUTTON_GESTURE_LONG_MS */
+	BUTTON_GESTURE_CANCEL, /**< відпустили після секунди, але до довгого: передумав */
 };
 
 /** @brief Стан розпізнавача. Поля змінюй лише через функції button_gesture_*. */

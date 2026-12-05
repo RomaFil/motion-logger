@@ -176,7 +176,8 @@ static int wait_press(struct ui_io *self, int timeout_ms)
 }
 
 /* Читає подію, чекає GPIOD_UI_BUTTON_SETTLE_MS, знімає накопичені події дрижання й повертає рівень
- * лінії (0 чи 1). */
+ * лінії (0 чи 1).
+ */
 static int settle_and_read_level(struct gpiod_ui *ui, struct gpiod_line *line)
 {
 	struct gpiod_line_event event;
@@ -231,7 +232,8 @@ static int build_view_mask(enum ui_view view)
 }
 
 /* Один етап: горить лише його світлодіод. Пауза: горять усі три. Під накладкою другої кнопки етап
- * лише запам'ятовується: його видно, щойно накладку знімуть. */
+ * лише запам'ятовується: його видно, щойно накладку знімуть.
+ */
 static int show(struct ui_io *self, enum ui_view view)
 {
 	struct gpiod_ui *ui = (struct gpiod_ui *)self;

@@ -129,8 +129,8 @@ static int64_t measure_playback_ms(double speed)
 	CHECK(csv_player_open(&player, path, speed) == 0);
 
 	started_ms = get_monotonic_ms();
-	while (player.base.read(&player.base, &sample) == 0) {
-	}
+	while (player.base.read(&player.base, &sample) == 0)
+		;
 	elapsed_ms = get_monotonic_ms() - started_ms;
 
 	player.base.close(&player.base);

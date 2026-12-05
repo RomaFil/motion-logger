@@ -435,7 +435,10 @@ static int parse_small_integer(const char *text, size_t max_digits, uint32_t *nu
 	return 0;
 }
 
-static bool is_digit(char c) { return c >= '0' && c <= '9'; }
+static bool is_digit(char c)
+{
+	return c >= '0' && c <= '9';
+}
 
 /* Число з двох цифр на початку тексту; цифри вже перевірено. */
 static uint32_t parse_two_digits(const char *text)

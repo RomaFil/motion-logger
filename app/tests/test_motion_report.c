@@ -49,7 +49,10 @@ struct run_result {
 	size_t event_count;
 };
 
-static bool nearly_equal(double a, double b) { return a - b < TOLERANCE && b - a < TOLERANCE; }
+static bool nearly_equal(double a, double b)
+{
+	return a - b < TOLERANCE && b - a < TOLERANCE;
+}
 
 /* Відлік вигаданого запису в момент time_ms: стою (0, 0, 1 g) або іду (z коливається). */
 static struct accel_sample make_sample(int64_t time_ms)

@@ -175,7 +175,8 @@ static int read_name(const char *devices_dir, const char *entry, char *out, size
 }
 
 /* Температура необов'язкова: нема in_temp_raw, то без неї. Масштаб обов'язковий, зсув може бути
- * відсутній. */
+ * відсутній.
+ */
 static int open_temperature(struct iio_accel *dev, const char *device_dir)
 {
 	char path[IIO_ACCEL_PATH_SIZE];
@@ -227,7 +228,8 @@ static int read_accel(struct sensor *self, struct accel_sample *out)
 
 	now_ms = get_monotonic_ms();
 	/* Наступний момент від попереднього, а не від "зараз": затримки не накопичуються.
-	 * Якщо система відстала більше ніж на період, не наздоганяємо серією відліків підряд. */
+	 * Якщо система відстала більше ніж на період, не наздоганяємо серією відліків підряд.
+	 */
 	dev->next_ms += dev->period_ms;
 	if (dev->next_ms < now_ms)
 		dev->next_ms = now_ms + dev->period_ms;
@@ -259,7 +261,10 @@ static int read_accel(struct sensor *self, struct accel_sample *out)
 	return 0;
 }
 
-static void close_accel(struct sensor *self) { close_all((struct iio_accel *)self); }
+static void close_accel(struct sensor *self)
+{
+	close_all((struct iio_accel *)self);
+}
 
 static void close_all(struct iio_accel *dev)
 {

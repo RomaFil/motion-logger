@@ -32,11 +32,11 @@
 struct iio_accel {
 	struct sensor base; /**< ПЕРШЕ поле: покажчик на нього це покажчик на драйвер */
 	int raw_fd[3];	    /**< відкриті файли in_accel_{x,y,z}_raw */
-	double
-	    unit_per_count[3]; /**< множник raw -> g (акселерометр) чи град/с (гіроскоп) для осі */
-	int temp_fd;	       /**< in_temp_raw, або -1, якщо температури нема (лише гіроскоп) */
-	double temp_scale;     /**< множник температури: мілі-°C на одиницю raw */
-	double temp_offset;    /**< зсув температури в одиницях raw */
+	/**  */
+	double unit_per_count[3];
+	int temp_fd;	    /**< in_temp_raw, або -1, якщо температури нема (лише гіроскоп) */
+	double temp_scale;  /**< множник температури: мілі-°C на одиницю raw */
+	double temp_offset; /**< зсув температури в одиницях raw */
 	int64_t period_ms;
 	int64_t next_ms; /**< момент наступного відліку, 0 до першого виклику read */
 };
