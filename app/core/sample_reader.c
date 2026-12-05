@@ -147,7 +147,7 @@ static int read_available(int source_fd, struct ring_buffer *rb, struct partial_
 static void store_sample(struct ring_buffer *rb, int32_t value, struct sample_reader_stats *stats)
 {
 	struct sample item = {
-	    .source = SAMPLE_SOURCE_SIM, .time_ms = monotonic_ms(), .value = value};
+	    .source = SAMPLE_SOURCE_SIM, .time_ms = get_monotonic_ms(), .value = value};
 
 	stats->received++;
 	if (ring_buffer_push(rb, &item) != 0)

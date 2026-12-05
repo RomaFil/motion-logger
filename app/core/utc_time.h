@@ -23,7 +23,7 @@
  *
  * @param seconds_of_day 0..86399 (60-та секунда високосної секунди дає перехід на наступну хвилину)
  */
-int64_t utc_time_to_epoch(int year, int month, int day, uint32_t seconds_of_day);
+int64_t utc_time_convert_to_epoch(int year, int month, int day, uint32_t seconds_of_day);
 
 /**
  * @brief Записує час у вигляді "YYYY-MM-DDThh:mm:ssZ".

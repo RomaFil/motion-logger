@@ -24,7 +24,7 @@ int ui_controller_step(struct ui_controller *ctl, bool pressed, int64_t now_ms)
 		ctl->hooks.set_recording(ctl->hooks.context, ctl->ui.recording);
 	recording_ui_set_moving(&ctl->ui, ctl->hooks.is_moving(ctl->hooks.context));
 
-	view = recording_ui_view(&ctl->ui);
+	view = recording_ui_get_view(&ctl->ui);
 	if (ctl->shown_valid && view == ctl->shown)
 		return 0;
 
@@ -39,7 +39,8 @@ int ui_controller_step(struct ui_controller *ctl, bool pressed, int64_t now_ms)
 
 int ui_controller_run(struct ui_controller *ctl, const volatile sig_atomic_t *stop)
 {
-	int result = ui_controller_step(ctl, false, monotonic_ms()); /* показати початковий етап */
+	int result =
+	    ui_controller_step(ctl, false, get_monotonic_ms()); /* показати початковий етап */
 
 	while (result == 0 && !*stop) {
 		int pressed = ctl->io->wait_press(ctl->io, UI_CONTROLLER_WAIT_MS);
@@ -48,7 +49,7 @@ int ui_controller_run(struct ui_controller *ctl, const volatile sig_atomic_t *st
 			result = pressed;
 			break;
 		}
-		result = ui_controller_step(ctl, pressed > 0, monotonic_ms());
+		result = ui_controller_step(ctl, pressed > 0, get_monotonic_ms());
 	}
 
 	return result;

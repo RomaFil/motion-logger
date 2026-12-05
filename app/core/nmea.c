@@ -12,7 +12,7 @@
 #define HEX_LETTER_OFFSET 10
 
 /* Приватні функції описано тут, а визначено внизу: публічні функції йдуть першими. */
-static int hex_digit_value(char c);
+static int decode_hex_digit(char c);
 static bool is_valid_line_end(const char *tail);
 
 uint8_t nmea_compute_checksum(const char *payload, size_t length)
@@ -43,10 +43,10 @@ int nmea_verify_checksum(const char *sentence)
 		return -EINVAL;
 
 	/* Друга цифра читається лише після першої: так ми не вийдемо за кінець рядка. */
-	high_digit = hex_digit_value(star[1]);
+	high_digit = decode_hex_digit(star[1]);
 	if (high_digit < 0)
 		return -EINVAL;
-	low_digit = hex_digit_value(star[2]);
+	low_digit = decode_hex_digit(star[2]);
 	if (low_digit < 0 || !is_valid_line_end(star + 3))
 		return -EINVAL;
 
@@ -62,7 +62,7 @@ int nmea_verify_checksum(const char *sentence)
 }
 
 /* Значення шістнадцяткової цифри (0-9, A-F, a-f), або -1, якщо символ не цифра. */
-static int hex_digit_value(char c)
+static int decode_hex_digit(char c)
 {
 	if (c >= '0' && c <= '9')
 		return c - '0';

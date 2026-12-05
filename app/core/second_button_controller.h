@@ -1,5 +1,5 @@
 /**
- * @file button2_controller.h
+ * @file second_button_controller.h
  * @brief Друга кнопка (SW2): коротке натискання ставить позначку в лозі, довге вимикає плату.
  *
  * Контролер працює через інтерфейс ui_io (кнопка, накладка на світлодіоди) і два гачки (позначка,
@@ -14,8 +14,8 @@
  * Після довгого натискання контролер більше нічого не робить: усі три світлодіоди горять, поки
  * програма не завершиться (init вимикає плату).
  */
-#ifndef BUTTON2_CONTROLLER_H
-#define BUTTON2_CONTROLLER_H
+#ifndef SECOND_BUTTON_CONTROLLER_H
+#define SECOND_BUTTON_CONTROLLER_H
 
 #include "button_gesture.h"
 #include "ui_io.h"
@@ -39,8 +39,8 @@ struct button2_hooks {
 	void *context;
 };
 
-/** @brief Стан контролера. Поля змінюй лише через функції button2_controller_*. */
-struct button2_controller {
+/** @brief Стан контролера. Поля змінюй лише через функції second_button_controller_*. */
+struct second_button_controller {
 	struct button_gesture gesture;
 	struct ui_io *io;
 	struct button2_hooks hooks;
@@ -50,8 +50,8 @@ struct button2_controller {
 };
 
 /** @brief Готує контролер; нічого не показує. */
-void button2_controller_init(struct button2_controller *ctl, struct ui_io *io,
-			     const struct button2_hooks *hooks);
+void second_button_controller_init(struct second_button_controller *ctl, struct ui_io *io,
+				   const struct button2_hooks *hooks);
 
 /**
  * @brief Один крок: враховує поточний рівень кнопки, викликає гачки, міняє накладку.
@@ -60,7 +60,8 @@ void button2_controller_init(struct button2_controller *ctl, struct ui_io *io,
  * @param now_ms поточний час, мілісекунди монотонного годинника
  * @return 0; мінус код помилки світлодіода
  */
-int button2_controller_step(struct button2_controller *ctl, bool active, int64_t now_ms);
+int second_button_controller_step(struct second_button_controller *ctl, bool active,
+				  int64_t now_ms);
 
 /**
  * @brief Виконує кроки, доки не з'явиться прохання зупинитись або не станеться помилка.
@@ -68,6 +69,7 @@ int button2_controller_step(struct button2_controller *ctl, bool active, int64_t
  * @param stop прапорець зупинки (перевіряється принаймні раз на BUTTON2_WAIT_MS)
  * @return 0 при зупинці за проханням; мінус код помилки кнопки чи світлодіода
  */
-int button2_controller_run(struct button2_controller *ctl, const volatile sig_atomic_t *stop);
+int second_button_controller_run(struct second_button_controller *ctl,
+				 const volatile sig_atomic_t *stop);
 
-#endif /* BUTTON2_CONTROLLER_H */
+#endif /* SECOND_BUTTON_CONTROLLER_H */

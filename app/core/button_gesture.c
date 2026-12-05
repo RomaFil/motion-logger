@@ -12,10 +12,11 @@ void button_gesture_init(struct button_gesture *gesture)
 	gesture->pressed_ms = 0;
 }
 
-int button_gesture_stage(const struct button_gesture *gesture) { return gesture->stage; }
+int button_gesture_get_stage(const struct button_gesture *gesture) { return gesture->stage; }
 
 /* Кнопку щойно відпустили: що це було. */
-static enum button_gesture_event released(struct button_gesture *gesture, int64_t held_ms)
+static enum button_gesture_event handle_released_button(struct button_gesture *gesture,
+							int64_t held_ms)
 {
 	enum button_gesture_event event = BUTTON_GESTURE_NONE;
 
@@ -31,7 +32,7 @@ static enum button_gesture_event released(struct button_gesture *gesture, int64_
 }
 
 /* Кнопку тримають: чи дійшли до нової секунди відліку або до довгого. */
-static enum button_gesture_event held(struct button_gesture *gesture, int64_t held_ms)
+static enum button_gesture_event handle_held_button(struct button_gesture *gesture, int64_t held_ms)
 {
 	int stage;
 
@@ -75,6 +76,6 @@ enum button_gesture_event button_gesture_update(struct button_gesture *gesture, 
 		return BUTTON_GESTURE_NONE;
 	}
 
-	return active ? held(gesture, now_ms - gesture->pressed_ms)
-		      : released(gesture, now_ms - gesture->pressed_ms);
+	return active ? handle_held_button(gesture, now_ms - gesture->pressed_ms)
+		      : handle_released_button(gesture, now_ms - gesture->pressed_ms);
 }

@@ -19,15 +19,15 @@ static int show(struct ui_io *self, enum ui_view view);
 static void close_ui(struct ui_io *self);
 static int request_button(struct gpiod_ui *ui, struct gpiod_line **target, uint32_t line,
 			  bool active_high);
-static int wait_button2(struct ui_io *self, int timeout_ms, bool *active);
+static int wait_second_button(struct ui_io *self, int timeout_ms, bool *active);
 static int set_overlay(struct ui_io *self, int mask);
 static int apply_mask(struct gpiod_ui *ui, int mask);
 static int request_led(struct gpiod_ui *ui, int index, uint32_t line);
 static void release_all(struct gpiod_ui *ui);
 static int settle_and_read_level(struct gpiod_ui *ui, struct gpiod_line *line);
-static bool time_left(const struct timespec *deadline, struct timespec *left);
+static bool get_time_left(const struct timespec *deadline, struct timespec *left);
 
-struct gpiod_ui_config gpiod_ui_default_config(const char *chip)
+struct gpiod_ui_config gpiod_ui_get_default_config(const char *chip)
 {
 	struct gpiod_ui_config config = {.chip = chip,
 					 .use_button = true,
@@ -54,7 +54,7 @@ int gpiod_ui_open(struct gpiod_ui *ui, const struct gpiod_ui_config *config)
 	ui->base.wait_press = wait_press;
 	ui->base.show = show;
 	ui->base.close = close_ui;
-	ui->base.wait_button2 = wait_button2;
+	ui->base.wait_second_button = wait_second_button;
 	ui->base.set_overlay = set_overlay;
 	ui->overlay = -1;
 	ui->last_view_valid = false;
@@ -170,7 +170,7 @@ static int wait_press(struct ui_io *self, int timeout_ms)
 					 (level != 0) == ui->button_active_high)) {
 			return 1;
 		}
-	} while (time_left(&deadline, &timeout));
+	} while (get_time_left(&deadline, &timeout));
 
 	return 0;
 }
@@ -197,7 +197,7 @@ static int settle_and_read_level(struct gpiod_ui *ui, struct gpiod_line *line)
 }
 
 /* Скільки лишилось до deadline; false, якщо час вийшов. */
-static bool time_left(const struct timespec *deadline, struct timespec *left)
+static bool get_time_left(const struct timespec *deadline, struct timespec *left)
 {
 	struct timespec now;
 
@@ -225,7 +225,10 @@ static int apply_mask(struct gpiod_ui *ui, int mask)
 }
 
 /* Маска етапу: горить лише його світлодіод, на паузі всі три. */
-static int view_mask(enum ui_view view) { return view == UI_VIEW_PAUSED ? 7 : 1 << (int)view; }
+static int build_view_mask(enum ui_view view)
+{
+	return view == UI_VIEW_PAUSED ? 7 : 1 << (int)view;
+}
 
 /* Один етап: горить лише його світлодіод. Пауза: горять усі три. Під накладкою другої кнопки етап
  * лише запам'ятовується: його видно, щойно накладку знімуть. */
@@ -238,7 +241,7 @@ static int show(struct ui_io *self, enum ui_view view)
 	ui->last_view = view;
 	ui->last_view_valid = true;
 	if (ui->overlay < 0)
-		result = apply_mask(ui, view_mask(view));
+		result = apply_mask(ui, build_view_mask(view));
 	pthread_mutex_unlock(&ui->led_lock);
 
 	return result;
@@ -254,7 +257,7 @@ static int set_overlay(struct ui_io *self, int mask)
 	if (ui->overlay >= 0)
 		result = apply_mask(ui, ui->overlay);
 	else if (ui->last_view_valid)
-		result = apply_mask(ui, view_mask(ui->last_view));
+		result = apply_mask(ui, build_view_mask(ui->last_view));
 	pthread_mutex_unlock(&ui->led_lock);
 
 	return result;
@@ -264,7 +267,7 @@ static int set_overlay(struct ui_io *self, int mask)
  * Друга кнопка: чекає зміни рівня до timeout_ms і віддає рівень після затишшя контакту; коли
  * подій нема, віддає поточний рівень лінії (контролеру потрібні відліки для довгого утримання).
  */
-static int wait_button2(struct ui_io *self, int timeout_ms, bool *active)
+static int wait_second_button(struct ui_io *self, int timeout_ms, bool *active)
 {
 	struct gpiod_ui *ui = (struct gpiod_ui *)self;
 	struct timespec timeout = {.tv_sec = timeout_ms / MS_PER_SECOND,

@@ -19,7 +19,7 @@ static void test_initial_state_is_recording_and_still(void)
 
 	recording_ui_init(&ui);
 	CHECK(ui.recording);
-	CHECK(recording_ui_view(&ui) == UI_VIEW_BEFORE);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_BEFORE);
 }
 
 /* Етапи за рухом: до руху, рух, після зупинки; повторний рух знову дає «рух». */
@@ -29,13 +29,13 @@ static void test_view_follows_motion_stages_while_recording(void)
 
 	recording_ui_init(&ui);
 	recording_ui_set_moving(&ui, false);
-	CHECK(recording_ui_view(&ui) == UI_VIEW_BEFORE);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_BEFORE);
 	recording_ui_set_moving(&ui, true);
-	CHECK(recording_ui_view(&ui) == UI_VIEW_MOVING);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_MOVING);
 	recording_ui_set_moving(&ui, false);
-	CHECK(recording_ui_view(&ui) == UI_VIEW_AFTER);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_AFTER);
 	recording_ui_set_moving(&ui, true);
-	CHECK(recording_ui_view(&ui) == UI_VIEW_MOVING);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_MOVING);
 }
 
 /* Після паузи запис починається заново: етап знову «до руху», навіть якщо рух був до паузи. */
@@ -46,10 +46,10 @@ static void test_resume_after_pause_starts_from_stage_before(void)
 	recording_ui_init(&ui);
 	recording_ui_set_moving(&ui, true);
 	recording_ui_set_moving(&ui, false);
-	CHECK(recording_ui_view(&ui) == UI_VIEW_AFTER);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_AFTER);
 	CHECK(recording_ui_press(&ui, 1000)); /* пауза */
 	CHECK(recording_ui_press(&ui, 2000)); /* запис знову */
-	CHECK(recording_ui_view(&ui) == UI_VIEW_BEFORE);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_BEFORE);
 }
 
 /* На паузі горять усі три незалежно від руху. */
@@ -60,9 +60,9 @@ static void test_pause_shows_all_leds_regardless_of_motion(void)
 	recording_ui_init(&ui);
 	CHECK(recording_ui_press(&ui, 1000));
 	CHECK(!ui.recording);
-	CHECK(recording_ui_view(&ui) == UI_VIEW_PAUSED);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_PAUSED);
 	recording_ui_set_moving(&ui, true);
-	CHECK(recording_ui_view(&ui) == UI_VIEW_PAUSED);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_PAUSED);
 }
 
 static void test_presses_toggle_recording(void)
@@ -74,7 +74,7 @@ static void test_presses_toggle_recording(void)
 	CHECK(!ui.recording);
 	CHECK(recording_ui_press(&ui, 2000));
 	CHECK(ui.recording);
-	CHECK(recording_ui_view(&ui) == UI_VIEW_BEFORE);
+	CHECK(recording_ui_get_view(&ui) == UI_VIEW_BEFORE);
 }
 
 /* Дрижання контактів: натискання в межах 200 мс після прийнятого ігнорується. */

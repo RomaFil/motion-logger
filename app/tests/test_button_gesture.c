@@ -28,7 +28,7 @@ static void test_short_press_is_reported_on_release(void)
 
 	button_gesture_init(&g);
 	CHECK(tap(&g, 1000, 300) == BUTTON_GESTURE_SHORT);
-	CHECK(button_gesture_stage(&g) == 0);
+	CHECK(button_gesture_get_stage(&g) == 0);
 }
 
 static void test_bounce_shorter_than_minimum_is_ignored(void)
@@ -66,12 +66,12 @@ static void test_hold_reports_progress_then_long_once(void)
 
 		if (e == BUTTON_GESTURE_PROGRESS) {
 			progress_events++;
-			CHECK(button_gesture_stage(&g) == progress_events);
+			CHECK(button_gesture_get_stage(&g) == progress_events);
 			CHECK(t >= progress_events * BUTTON_GESTURE_STEP_MS);
 		} else if (e == BUTTON_GESTURE_LONG) {
 			long_events++;
 			CHECK(t == BUTTON_GESTURE_LONG_MS);
-			CHECK(button_gesture_stage(&g) == 3);
+			CHECK(button_gesture_get_stage(&g) == 3);
 		} else {
 			CHECK(e == BUTTON_GESTURE_NONE);
 		}
@@ -80,7 +80,7 @@ static void test_hold_reports_progress_then_long_once(void)
 	CHECK(long_events == 1);
 	CHECK(button_gesture_update(&g, false, 3600) ==
 	      BUTTON_GESTURE_NONE); /* відпускання після LONG */
-	CHECK(button_gesture_stage(&g) == 0);
+	CHECK(button_gesture_get_stage(&g) == 0);
 }
 
 static void test_release_between_short_and_long_is_cancel(void)
@@ -92,7 +92,7 @@ static void test_release_between_short_and_long_is_cancel(void)
 	CHECK(button_gesture_update(&g, true, 1000) == BUTTON_GESTURE_PROGRESS);
 	CHECK(button_gesture_update(&g, true, 2000) == BUTTON_GESTURE_PROGRESS);
 	CHECK(button_gesture_update(&g, false, 2500) == BUTTON_GESTURE_CANCEL);
-	CHECK(button_gesture_stage(&g) == 0);
+	CHECK(button_gesture_get_stage(&g) == 0);
 }
 
 /* Одне опитування може проскочити кілька секунд (процес довго не прокидався): стадія йде одним

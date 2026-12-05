@@ -69,7 +69,7 @@ static void rotate(struct log_writer *lw);
 static void sync_if_due(struct log_writer *lw, bool force);
 static bool is_valid_boot_id(const char *boot_id);
 static void read_boot_id(char *out, size_t size);
-static int64_t realtime_ms(void);
+static int64_t get_realtime_ms(void);
 static int init_detector(struct log_writer *lw);
 static int open_raw_file(const char *path);
 static void write_raw_sample(struct log_writer *lw, const struct sample *item);
@@ -360,7 +360,7 @@ int log_writer_start_with(struct log_writer *lw, struct ring_buffer *rb, const c
 	lw->keep = options != NULL ? options->keep : 0;
 	lw->open_marker = options != NULL && options->open_marker;
 	lw->dirty = false;
-	lw->last_sync_ms = monotonic_ms();
+	lw->last_sync_ms = get_monotonic_ms();
 	memset(&lw->stats, 0, sizeof(lw->stats));
 
 	error = open_log(lw);
@@ -725,8 +725,8 @@ static void write_open_marker(struct log_writer *lw)
 	if (!lw->open_marker)
 		return;
 	read_boot_id(boot_id, sizeof(boot_id));
-	length = log_writer_format_open(line, sizeof(line), monotonic_ms(),
-					boot_id[0] != '\0' ? boot_id : NULL, realtime_ms());
+	length = log_writer_format_open(line, sizeof(line), get_monotonic_ms(),
+					boot_id[0] != '\0' ? boot_id : NULL, get_realtime_ms());
 	write_line(lw, line, length);
 }
 
@@ -778,7 +778,7 @@ static void rotate(struct log_writer *lw)
 /* fdatasync, якщо є нескинуте й минув інтервал (або force). */
 static void sync_if_due(struct log_writer *lw, bool force)
 {
-	int64_t now = monotonic_ms();
+	int64_t now = get_monotonic_ms();
 
 	if (!lw->dirty || lw->fd < 0)
 		return;
@@ -828,7 +828,7 @@ static void read_boot_id(char *out, size_t size)
 		out[0] = '\0';
 }
 
-static int64_t realtime_ms(void)
+static int64_t get_realtime_ms(void)
 {
 	struct timespec now;
 

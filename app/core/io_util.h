@@ -29,6 +29,6 @@ int write_all(int fd, const void *data, size_t length);
  * не виставила час, він показує невірну дату та може стрибнути назад. Монотонний годинник
  * лише росте, тож порядок записів завжди правильний.
  */
-int64_t monotonic_ms(void);
+int64_t get_monotonic_ms(void);
 
 #endif /* IO_UTIL_H */

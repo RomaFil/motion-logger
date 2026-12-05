@@ -43,7 +43,7 @@ void recording_ui_set_moving(struct recording_ui *ui, bool moving)
 		ui->motion_seen = true;
 }
 
-enum ui_view recording_ui_view(const struct recording_ui *ui)
+enum ui_view recording_ui_get_view(const struct recording_ui *ui)
 {
 	if (!ui->recording)
 		return UI_VIEW_PAUSED;

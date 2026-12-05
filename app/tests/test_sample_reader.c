@@ -207,9 +207,9 @@ static void test_samples_are_stamped_with_current_time(void)
 
 	CHECK(ring_buffer_init(&rb, storage, SMALL_CAPACITY) == 0);
 
-	before_ms = monotonic_ms();
+	before_ms = get_monotonic_ms();
 	CHECK(run_reader_against_writer(&rb, SMALL_CAPACITY, sizeof(int32_t), &stats) == 0);
-	after_ms = monotonic_ms();
+	after_ms = get_monotonic_ms();
 
 	for (i = 0; i < SMALL_CAPACITY; i++) {
 		struct sample item;

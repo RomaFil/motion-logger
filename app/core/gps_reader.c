@@ -189,7 +189,7 @@ static void store_gps_sample(const struct nmea_fix *fix, const struct reader_sta
 			     struct ring_buffer *rb, struct gps_reader_stats *stats)
 {
 	struct sample item = {.source = SAMPLE_SOURCE_GPS,
-			      .time_ms = monotonic_ms(),
+			      .time_ms = get_monotonic_ms(),
 			      .gps_fix = fix->valid && fix->has_position,
 			      .satellites = state->satellites};
 
@@ -201,8 +201,8 @@ static void store_gps_sample(const struct nmea_fix *fix, const struct reader_sta
 		 * час зі своєї пам’яті, а не з супутників. */
 		if (fix->has_time && fix->has_date) {
 			item.has_utc = true;
-			item.utc_epoch_s =
-			    utc_time_to_epoch(fix->year, fix->month, fix->day, fix->seconds_of_day);
+			item.utc_epoch_s = utc_time_convert_to_epoch(fix->year, fix->month,
+								     fix->day, fix->seconds_of_day);
 		}
 		item.has_course = fix->has_course;
 		item.course_deg = fix->course_degrees;

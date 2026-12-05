@@ -13,7 +13,7 @@
 #include <pthread.h>
 
 /* Приватні функції описано тут, а визначено внизу: публічні функції йдуть першими. */
-static size_t next_index(size_t index, size_t capacity);
+static size_t get_next_index(size_t index, size_t capacity);
 static bool is_empty_locked(const struct ring_buffer *rb);
 static bool is_full_locked(const struct ring_buffer *rb);
 
@@ -58,7 +58,7 @@ int ring_buffer_push(struct ring_buffer *rb, const struct sample *item)
 		result = -ENOSPC;
 	} else {
 		rb->items[rb->head] = *item;
-		rb->head = next_index(rb->head, rb->capacity);
+		rb->head = get_next_index(rb->head, rb->capacity);
 		rb->count++;
 	}
 	pthread_mutex_unlock(&rb->lock);
@@ -78,7 +78,7 @@ int ring_buffer_pop(struct ring_buffer *rb, struct sample *item)
 		result = -ENODATA;
 	} else {
 		*item = rb->items[rb->tail];
-		rb->tail = next_index(rb->tail, rb->capacity);
+		rb->tail = get_next_index(rb->tail, rb->capacity);
 		rb->count--;
 	}
 	pthread_mutex_unlock(&rb->lock);
@@ -86,7 +86,7 @@ int ring_buffer_pop(struct ring_buffer *rb, struct sample *item)
 	return result;
 }
 
-size_t ring_buffer_count(struct ring_buffer *rb)
+size_t ring_buffer_get_count(struct ring_buffer *rb)
 {
 	size_t count;
 
@@ -120,7 +120,7 @@ bool ring_buffer_is_full(struct ring_buffer *rb)
 }
 
 /* Наступний індекс у кільці: після останнього елемента масиву повертаємось до нульового. */
-static size_t next_index(size_t index, size_t capacity)
+static size_t get_next_index(size_t index, size_t capacity)
 {
 	index++;
 	if (index == capacity)

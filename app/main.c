@@ -40,7 +40,6 @@
  * Це єдине місце, яке знає і про ядро (core/), і про драйвери (drivers/): ядро працює лише з
  * інтерфейсом struct sensor і дескрипторами.
  */
-#include "button2_controller.h"
 #include "csv_player.h"
 #include "gps_reader.h"
 #include "iio_accel.h"
@@ -48,6 +47,7 @@
 #include "log_writer.h"
 #include "ring_buffer.h"
 #include "sample_reader.h"
+#include "second_button_controller.h"
 #include "sensor_reader.h"
 #include "uart_port.h"
 #include "ui_controller.h"
@@ -145,8 +145,8 @@ struct task {
 	struct sensor *sensor;	     /* датчик (replay чи IIO), або NULL */
 	enum sample_source source;   /* яким джерелом позначати записи датчика */
 	const uint32_t *line_number; /* номер рядка CSV для повідомлення про помилку, або NULL */
-	struct ui_controller *ui_controller;	       /* кнопка й світлодіод, або NULL */
-	struct button2_controller *button2_controller; /* друга кнопка, або NULL */
+	struct ui_controller *ui_controller; /* кнопка й світлодіод, або NULL */
+	struct second_button_controller *second_button_controller; /* друга кнопка, або NULL */
 	pthread_t thread;
 	bool started;
 	int result;
@@ -168,17 +168,17 @@ static int install_stop_handlers(void);
 static bool has_any_source(const struct options *options);
 static int run_sources(const struct options *options, struct ring_buffer *buffer,
 		       struct log_writer *writer, struct source_stats *total);
-static void *task_thread(void *argument);
+static void *run_task_thread(void *argument);
 static int run_stdin_task(struct task *task);
 static int run_sensor_task(struct task *task);
 static int run_gps_task(struct task *task);
 #ifdef HAVE_GPIOD
 static int run_ui_task(struct task *task);
-static int run_button2_task(struct task *task);
+static int run_second_button_task(struct task *task);
 static void ui_set_recording(void *context, bool recording);
 static bool ui_is_moving(void *context);
-static void button2_mark(void *context);
-static void button2_shutdown(void *context);
+static void mark_from_second_button(void *context);
+static void shutdown_from_second_button(void *context);
 #endif
 
 int main(int argc, char **argv)
@@ -253,7 +253,7 @@ int main(int argc, char **argv)
 	       "aux %zu, gyro %zu, gps %zu), log errors %zu, rotations %zu, in buffer %zu\n",
 	       source_stats.received, source_stats.dropped, source_stats.errors, log_stats.written,
 	       log_stats.events, log_stats.rows, log_stats.aux, log_stats.gyro, log_stats.gps,
-	       log_stats.failed, log_stats.rotations, ring_buffer_count(&buffer));
+	       log_stats.failed, log_stats.rotations, ring_buffer_get_count(&buffer));
 
 cleanup:
 	ring_buffer_destroy(&buffer);
@@ -480,7 +480,7 @@ static int run_sources(const struct options *options, struct ring_buffer *buffer
 	struct iio_accel aux_iio;
 #ifdef HAVE_GPIOD
 	struct ui_controller ui_control;
-	struct button2_controller button2_control;
+	struct second_button_controller button2_control;
 	struct button2_context button2_context = {.buffer = buffer};
 	struct gpiod_ui ui_driver;
 	bool ui_open = false;
@@ -581,13 +581,13 @@ static int run_sources(const struct options *options, struct ring_buffer *buffer
 	}
 	if (options->ui_chip != NULL) {
 #ifdef HAVE_GPIOD
-		struct gpiod_ui_config ui_config = gpiod_ui_default_config(options->ui_chip);
+		struct gpiod_ui_config ui_config = gpiod_ui_get_default_config(options->ui_chip);
 		struct ui_hooks hooks = {.set_recording = ui_set_recording,
 					 .is_moving = ui_is_moving,
 					 .context = writer};
 
-		struct button2_hooks button2_hooks = {.mark = button2_mark,
-						      .shutdown = button2_shutdown,
+		struct button2_hooks button2_hooks = {.mark = mark_from_second_button,
+						      .shutdown = shutdown_from_second_button,
 						      .context = &button2_context};
 
 		ui_config.use_button = !options->ui_no_button;
@@ -606,10 +606,11 @@ static int run_sources(const struct options *options, struct ring_buffer *buffer
 		tasks[count].ui_controller = &ui_control;
 		count++;
 		if (ui_config.use_button && ui_config.use_button2) {
-			button2_controller_init(&button2_control, &ui_driver.base, &button2_hooks);
+			second_button_controller_init(&button2_control, &ui_driver.base,
+						      &button2_hooks);
 			tasks[count].name = "ui-button2";
-			tasks[count].run = run_button2_task;
-			tasks[count].button2_controller = &button2_control;
+			tasks[count].run = run_second_button_task;
+			tasks[count].second_button_controller = &button2_control;
 			count++;
 		}
 #else
@@ -621,7 +622,7 @@ static int run_sources(const struct options *options, struct ring_buffer *buffer
 	}
 
 	for (i = 0; i < count; i++) {
-		int error = pthread_create(&tasks[i].thread, NULL, task_thread, &tasks[i]);
+		int error = pthread_create(&tasks[i].thread, NULL, run_task_thread, &tasks[i]);
 
 		if (error != 0) {
 			fprintf(stderr, "motion_logger: thread %s: %s\n", tasks[i].name,
@@ -665,7 +666,7 @@ cleanup:
 
 /* Тіло потоку: виконує джерело; помилка джерела зупиняє й решту, щоб програма завершилась акуратно.
  */
-static void *task_thread(void *argument)
+static void *run_task_thread(void *argument)
 {
 	struct task *task = argument;
 
@@ -723,29 +724,30 @@ static int run_ui_task(struct task *task)
 	return ui_controller_run(task->ui_controller, &stop_requested);
 }
 
-static int run_button2_task(struct task *task)
+static int run_second_button_task(struct task *task)
 {
-	return button2_controller_run(task->button2_controller, &stop_requested);
+	return second_button_controller_run(task->second_button_controller, &stop_requested);
 }
 
 /* Кладе подію другої кнопки в той самий буфер, що й датчики: запис у лог робить потік-записувач. */
 static void push_ui_event(const struct button2_context *context, int kind)
 {
-	struct sample item = {.source = SAMPLE_SOURCE_UI, .time_ms = monotonic_ms(), .value = kind};
+	struct sample item = {
+	    .source = SAMPLE_SOURCE_UI, .time_ms = get_monotonic_ms(), .value = kind};
 
 	if (ring_buffer_push(context->buffer, &item) < 0)
 		fprintf(stderr, "motion_logger: button event %d lost: buffer is full\n", kind);
 }
 
 /* Коротке натискання: позначка в лозі (на паузі записувач її відкине). */
-static void button2_mark(void *context) { push_ui_event(context, SAMPLE_UI_MARK); }
+static void mark_from_second_button(void *context) { push_ui_event(context, SAMPLE_UI_MARK); }
 
 /*
  * Довге натискання: подія SHUTDOWN у лог і звичайна зупинка програми (джерела закінчують, записувач
  * дописує буфер і робить fdatasync). Далі main повертає EXIT_SHUTDOWN_REQUESTED, а скрипт
  * автозапуску вимикає плату.
  */
-static void button2_shutdown(void *context)
+static void shutdown_from_second_button(void *context)
 {
 	push_ui_event(context, SAMPLE_UI_SHUTDOWN);
 	shutdown_requested = 1;

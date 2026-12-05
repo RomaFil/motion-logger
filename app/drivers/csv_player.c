@@ -102,7 +102,7 @@ static int wait_until_due(struct csv_player *player, const struct accel_sample *
 		return 0;
 	if (!player->started) {
 		player->start_ms =
-		    monotonic_ms() - (int64_t)((double)sample->time_ms / player->speed);
+		    get_monotonic_ms() - (int64_t)((double)sample->time_ms / player->speed);
 		player->started = true;
 	}
 

@@ -46,6 +46,6 @@ bool recording_ui_press(struct recording_ui *ui, int64_t now_ms);
 void recording_ui_set_moving(struct recording_ui *ui, bool moving);
 
 /** @brief Що показувати зараз. */
-enum ui_view recording_ui_view(const struct recording_ui *ui);
+enum ui_view recording_ui_get_view(const struct recording_ui *ui);
 
 #endif /* RECORDING_UI_H */

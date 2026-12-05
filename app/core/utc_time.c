@@ -2,8 +2,9 @@
  * @file utc_time.c
  * @brief Реалізація перетворень дати UTC. Опис дивись у utc_time.h.
  *
- * Алгоритми days_from_civil і civil_from_days Говарда Гіннанта (Howard Hinnant, «chrono-Compatible
- * Low-Level Date Algorithms»): рахують від 1 березня, тож високосний день стоїть в кінці року.
+ * Алгоритми convert_civil_to_days і convert_days_to_civil Говарда Гіннанта (Howard Hinnant,
+ * «chrono-Compatible Low-Level Date Algorithms»): рахують від 1 березня, тож високосний день стоїть
+ * в кінці року.
  */
 #include "utc_time.h"
 
@@ -15,7 +16,7 @@
 #define MAX_EPOCH 253402300799LL /* 9999-12-31T23:59:59Z */
 
 /* Днів від 1970-01-01 до заданої дати. */
-static int64_t days_from_civil(int64_t year, int month, int day)
+static int64_t convert_civil_to_days(int64_t year, int month, int day)
 {
 	int64_t shifted_year = month <= 2 ? year - 1 : year;
 	int64_t era = shifted_year / 400; /* для років >= 0 ділення вниз збігається зі звичайним */
@@ -27,7 +28,7 @@ static int64_t days_from_civil(int64_t year, int month, int day)
 }
 
 /* Дата за кількістю днів від 1970-01-01. */
-static void civil_from_days(int64_t days, int *year, int *month, int *day)
+static void convert_days_to_civil(int64_t days, int *year, int *month, int *day)
 {
 	int64_t shifted = days + 719468;
 	int64_t era = shifted / 146097;
@@ -43,9 +44,9 @@ static void civil_from_days(int64_t days, int *year, int *month, int *day)
 	*year = (int)(year_of_era + era * 400 + (*month <= 2 ? 1 : 0));
 }
 
-int64_t utc_time_to_epoch(int year, int month, int day, uint32_t seconds_of_day)
+int64_t utc_time_convert_to_epoch(int year, int month, int day, uint32_t seconds_of_day)
 {
-	return days_from_civil(year, month, day) * SECONDS_PER_DAY + (int64_t)seconds_of_day;
+	return convert_civil_to_days(year, month, day) * SECONDS_PER_DAY + (int64_t)seconds_of_day;
 }
 
 int utc_time_format(char *out, size_t size, int64_t epoch)
@@ -61,7 +62,7 @@ int utc_time_format(char *out, size_t size, int64_t epoch)
 
 	days = epoch / SECONDS_PER_DAY;
 	rest = epoch % SECONDS_PER_DAY;
-	civil_from_days(days, &year, &month, &day);
+	convert_days_to_civil(days, &year, &month, &day);
 
 	return snprintf(out, size, "%04d-%02d-%02dT%02d:%02d:%02dZ", year, month, day,
 			(int)(rest / SECONDS_PER_HOUR),

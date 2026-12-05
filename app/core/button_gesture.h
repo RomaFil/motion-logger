@@ -37,7 +37,8 @@
 /** @brief Що сталося з кнопкою від попереднього виклику. */
 enum button_gesture_event {
 	BUTTON_GESTURE_NONE,	 /**< нічого нового */
-	BUTTON_GESTURE_PROGRESS, /**< тримають далі: нова секунда відліку (button_gesture_stage) */
+	BUTTON_GESTURE_PROGRESS, /**< тримають далі: нова секунда відліку (button_gesture_get_stage)
+				  */
 	BUTTON_GESTURE_SHORT,	 /**< відпустили після короткого натискання */
 	BUTTON_GESTURE_LONG,	 /**< утримання дійшло до BUTTON_GESTURE_LONG_MS */
 	BUTTON_GESTURE_CANCEL,	 /**< відпустили після секунди, але до довгого: передумав */
@@ -65,6 +66,6 @@ enum button_gesture_event button_gesture_update(struct button_gesture *gesture, 
 						int64_t now_ms);
 
 /** @brief Скільки секунд відліку показано в цьому натисканні (0..3); 3 після довгого. */
-int button_gesture_stage(const struct button_gesture *gesture);
+int button_gesture_get_stage(const struct button_gesture *gesture);
 
 #endif /* BUTTON_GESTURE_H */

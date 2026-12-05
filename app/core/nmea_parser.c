@@ -89,7 +89,7 @@ static int parse_signed_decimal(const char *text, double *number);
 static int parse_date(const char *field, struct nmea_fix *fix);
 static int parse_small_integer(const char *text, size_t max_digits, uint32_t *number);
 static bool is_digit(char c);
-static uint32_t two_digits(const char *text);
+static uint32_t parse_two_digits(const char *text);
 
 int nmea_parse_rmc(const char *sentence, struct nmea_fix *fix)
 {
@@ -272,9 +272,9 @@ static int parse_time(const char *field, struct nmea_fix *fix)
 				return -EINVAL;
 	}
 
-	hour = two_digits(field);
-	minute = two_digits(field + 2);
-	second = two_digits(field + 4);
+	hour = parse_two_digits(field);
+	minute = parse_two_digits(field + 2);
+	second = parse_two_digits(field + 4);
 	if (hour >= HOURS_PER_DAY || minute >= MINUTES_PER_HOUR || second > MAX_SECOND_VALUE)
 		return -EINVAL;
 
@@ -403,15 +403,15 @@ static int parse_date(const char *field, struct nmea_fix *fix)
 	if (field[DATE_LENGTH] != '\0')
 		return -EINVAL;
 
-	day = two_digits(field);
-	month = two_digits(field + 2);
+	day = parse_two_digits(field);
+	month = parse_two_digits(field + 2);
 	if (day < 1 || day > MAX_DAY || month < 1 || month > MONTHS_PER_YEAR)
 		return -EINVAL;
 
 	fix->has_date = true;
 	fix->day = (uint8_t)day;
 	fix->month = (uint8_t)month;
-	fix->year = (uint16_t)(YEAR_BASE + two_digits(field + 4));
+	fix->year = (uint16_t)(YEAR_BASE + parse_two_digits(field + 4));
 
 	return 0;
 }
@@ -438,7 +438,7 @@ static int parse_small_integer(const char *text, size_t max_digits, uint32_t *nu
 static bool is_digit(char c) { return c >= '0' && c <= '9'; }
 
 /* Число з двох цифр на початку тексту; цифри вже перевірено. */
-static uint32_t two_digits(const char *text)
+static uint32_t parse_two_digits(const char *text)
 {
 	return (uint32_t)((text[0] - '0') * 10 + (text[1] - '0'));
 }

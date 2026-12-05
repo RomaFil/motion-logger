@@ -9,12 +9,12 @@
 #include <termios.h>
 #include <unistd.h>
 
-static speed_t baud_to_speed(uint32_t baud);
+static speed_t convert_baud_to_speed(uint32_t baud);
 
 int uart_port_open(const char *path, uint32_t baud)
 {
 	struct termios tio;
-	speed_t speed = baud_to_speed(baud);
+	speed_t speed = convert_baud_to_speed(baud);
 	int error;
 	int fd;
 
@@ -57,7 +57,7 @@ fail:
 	return error;
 }
 
-static speed_t baud_to_speed(uint32_t baud)
+static speed_t convert_baud_to_speed(uint32_t baud)
 {
 	switch (baud) {
 	case 4800:

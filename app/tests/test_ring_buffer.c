@@ -67,7 +67,7 @@ static void test_new_buffer_is_empty(void)
 	CHECK(ring_buffer_init(&rb, storage, SMALL_CAPACITY) == 0);
 	CHECK(ring_buffer_is_empty(&rb));
 	CHECK(!ring_buffer_is_full(&rb));
-	CHECK(ring_buffer_count(&rb) == 0);
+	CHECK(ring_buffer_get_count(&rb) == 0);
 	ring_buffer_destroy(&rb);
 }
 
@@ -94,7 +94,7 @@ static void test_push_ten_pop_ten_keeps_order(void)
 	for (number = 0; number < TEN_ITEMS; number++)
 		CHECK(push_value(&rb, number * 10) == 0);
 	CHECK(ring_buffer_is_full(&rb));
-	CHECK(ring_buffer_count(&rb) == TEN_ITEMS);
+	CHECK(ring_buffer_get_count(&rb) == TEN_ITEMS);
 
 	for (number = 0; number < TEN_ITEMS; number++)
 		check_pop_equals(&rb, number * 10);
@@ -113,7 +113,7 @@ static void test_push_into_full_returns_nospc_and_keeps_data(void)
 	CHECK(push_value(&rb, 3) == 0);
 
 	CHECK(push_value(&rb, 4) == -ENOSPC);
-	CHECK(ring_buffer_count(&rb) == SMALL_CAPACITY);
+	CHECK(ring_buffer_get_count(&rb) == SMALL_CAPACITY);
 
 	/* Число 4 не затерло жодне старе число. */
 	check_pop_equals(&rb, 1);

@@ -40,7 +40,7 @@ struct ui_io {
 	 * false.
 	 * @return 0; мінус код помилки
 	 */
-	int (*wait_button2)(struct ui_io *self, int timeout_ms, bool *active);
+	int (*wait_second_button)(struct ui_io *self, int timeout_ms, bool *active);
 	/**
 	 * Тимчасово показує на світлодіодах mask замість етапу руху (біт 0 це світлодіод 1, біт 1
 	 * світлодіод 2, біт 2 світлодіод 3). Від'ємне значення знімає накладку: знову показується

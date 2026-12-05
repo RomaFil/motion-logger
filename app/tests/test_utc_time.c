@@ -41,8 +41,8 @@ static void test_known_dates_convert_both_ways(void)
 		const struct known_time *known = &KNOWN[i];
 		char text[UTC_TIME_TEXT_SIZE];
 
-		CHECK(utc_time_to_epoch(known->year, known->month, known->day,
-					known->seconds_of_day) == known->epoch);
+		CHECK(utc_time_convert_to_epoch(known->year, known->month, known->day,
+						known->seconds_of_day) == known->epoch);
 		CHECK(utc_time_format(text, sizeof(text), known->epoch) == 20);
 		CHECK(strcmp(text, known->text) == 0);
 	}
@@ -54,8 +54,8 @@ static void test_every_day_in_a_century_round_trips(void)
 	int64_t epoch;
 	int64_t previous = -1;
 
-	for (epoch = utc_time_to_epoch(2000, 1, 1, 0); epoch < utc_time_to_epoch(2100, 1, 1, 0);
-	     epoch += 86400) {
+	for (epoch = utc_time_convert_to_epoch(2000, 1, 1, 0);
+	     epoch < utc_time_convert_to_epoch(2100, 1, 1, 0); epoch += 86400) {
 		char text[UTC_TIME_TEXT_SIZE];
 		int year;
 		int month;
@@ -63,7 +63,7 @@ static void test_every_day_in_a_century_round_trips(void)
 
 		CHECK(utc_time_format(text, sizeof(text), epoch) == 20);
 		CHECK(sscanf(text, "%d-%d-%dT", &year, &month, &day) == 3);
-		CHECK(utc_time_to_epoch(year, month, day, 0) == epoch);
+		CHECK(utc_time_convert_to_epoch(year, month, day, 0) == epoch);
 		CHECK(epoch > previous);
 		previous = epoch;
 	}

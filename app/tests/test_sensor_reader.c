@@ -173,7 +173,7 @@ static void test_sensor_error_is_returned(void)
 	CHECK(stats.received == 2);
 	CHECK(stats.errors == 0);
 	CHECK(fake.read_calls == 3);
-	CHECK(ring_buffer_count(&rb) == 2);
+	CHECK(ring_buffer_get_count(&rb) == 2);
 
 	ring_buffer_destroy(&rb);
 }
@@ -201,7 +201,7 @@ static void test_transient_errors_are_skipped(void)
 					&stats) == 0);
 		CHECK(stats.received == SAMPLE_COUNT);
 		CHECK(stats.errors == 3);
-		CHECK(ring_buffer_count(&rb) == SAMPLE_COUNT);
+		CHECK(ring_buffer_get_count(&rb) == SAMPLE_COUNT);
 
 		ring_buffer_destroy(&rb);
 	}

@@ -58,7 +58,7 @@ SRCS := main.c core/ring_buffer.c core/sample_reader.c core/sensor_reader.c core
 # заголовки на цілі (у Buildroot їх дає пакет libgpiod). Без GPIOD=1 драйвер не збирається, а --ui-gpio видає
 # зрозумілу помилку.
 ifeq ($(GPIOD),1)
-  SRCS += drivers/gpiod_ui.c core/button_filter.c core/button_gesture.c core/button2_controller.c
+  SRCS += drivers/gpiod_ui.c core/button_filter.c core/button_gesture.c core/second_button_controller.c
   override CFLAGS += -DHAVE_GPIOD
   GPIOD_LIBS := -lgpiod
 endif
@@ -81,7 +81,7 @@ TEST_TARGETS := $(BUILD)/test_ring_buffer $(BUILD)/test_sample_reader $(BUILD)/t
 	$(BUILD)/test_sensor_reader $(BUILD)/test_csv_player $(BUILD)/test_iio_accel \
 	$(BUILD)/test_gps_reader $(BUILD)/test_recording_ui $(BUILD)/test_ui_controller \
 	$(BUILD)/test_utc_time $(BUILD)/test_impact_detector $(BUILD)/test_button_filter \
-	$(BUILD)/test_button_gesture $(BUILD)/test_button2_controller
+	$(BUILD)/test_button_gesture $(BUILD)/test_second_button_controller
 TEST_OBJS := $(BUILD)/tests/test_ring_buffer.o $(BUILD)/tests/test_sample_reader.o \
 	$(BUILD)/tests/test_log_writer.o $(BUILD)/core/ring_buffer.o $(BUILD)/core/sample_reader.o \
 	$(BUILD)/core/log_writer.o $(BUILD)/core/io_util.o $(BUILD)/tests/test_nmea.o $(BUILD)/core/nmea.o \
@@ -100,7 +100,7 @@ TEST_OBJS := $(BUILD)/tests/test_ring_buffer.o $(BUILD)/tests/test_sample_reader
 	$(BUILD)/tests/test_impact_detector.o $(BUILD)/core/impact_detector.o \
 	$(BUILD)/tests/test_button_filter.o $(BUILD)/core/button_filter.o \
 	$(BUILD)/tests/test_button_gesture.o $(BUILD)/core/button_gesture.o \
-	$(BUILD)/tests/test_button2_controller.o $(BUILD)/core/button2_controller.o \
+	$(BUILD)/tests/test_second_button_controller.o $(BUILD)/core/second_button_controller.o \
 	$(ANALYZE_OBJS)
 
 DEPS := $(OBJS:.o=.d) $(SIM_OBJS:.o=.d) $(TEST_OBJS:.o=.d)
@@ -171,8 +171,8 @@ $(BUILD)/test_button_filter: $(BUILD)/tests/test_button_filter.o $(BUILD)/core/b
 $(BUILD)/test_button_gesture: $(BUILD)/tests/test_button_gesture.o $(BUILD)/core/button_gesture.o
 	$(CC) $(LDFLAGS) -o $@ $^
 
-$(BUILD)/test_button2_controller: $(BUILD)/tests/test_button2_controller.o \
-		$(BUILD)/core/button2_controller.o $(BUILD)/core/button_gesture.o $(BUILD)/core/io_util.o
+$(BUILD)/test_second_button_controller: $(BUILD)/tests/test_second_button_controller.o \
+		$(BUILD)/core/second_button_controller.o $(BUILD)/core/button_gesture.o $(BUILD)/core/io_util.o
 	$(CC) $(LDFLAGS) -o $@ $^
 
 $(BUILD)/test_impact_detector: $(BUILD)/tests/test_impact_detector.o $(BUILD)/core/impact_detector.o
@@ -287,11 +287,11 @@ $(BUILD)/test_button_gesture_tsan: tests/test_button_gesture.c tests/check.h cor
 	@mkdir -p $(@D)
 	$(CC) $(TSAN_FLAGS) -o $@ tests/test_button_gesture.c core/button_gesture.c
 
-$(BUILD)/test_button2_controller_tsan: tests/test_button2_controller.c tests/check.h core/button2_controller.c \
-		core/button2_controller.h core/button_gesture.c core/button_gesture.h core/io_util.c core/io_util.h \
+$(BUILD)/test_second_button_controller_tsan: tests/test_second_button_controller.c tests/check.h core/second_button_controller.c \
+		core/second_button_controller.h core/button_gesture.c core/button_gesture.h core/io_util.c core/io_util.h \
 		interfaces/ui_io.h
 	@mkdir -p $(@D)
-	$(CC) $(TSAN_FLAGS) -o $@ tests/test_button2_controller.c core/button2_controller.c core/button_gesture.c \
+	$(CC) $(TSAN_FLAGS) -o $@ tests/test_second_button_controller.c core/second_button_controller.c core/button_gesture.c \
 		core/io_util.c
 
 $(BUILD)/test_utc_time_tsan: tests/test_utc_time.c tests/check.h core/utc_time.c core/utc_time.h

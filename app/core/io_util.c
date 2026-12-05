@@ -30,7 +30,7 @@ int write_all(int fd, const void *data, size_t length)
 	return 0;
 }
 
-int64_t monotonic_ms(void)
+int64_t get_monotonic_ms(void)
 {
 	struct timespec now;
 

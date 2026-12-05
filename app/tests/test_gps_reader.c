@@ -288,7 +288,7 @@ static void test_full_buffer_counts_dropped(void)
 
 	CHECK(stats.samples == total);
 	CHECK(stats.dropped == total - capacity);
-	CHECK(ring_buffer_count(&fx.rb) == capacity);
+	CHECK(ring_buffer_get_count(&fx.rb) == capacity);
 
 	fixture_destroy(&fx);
 }

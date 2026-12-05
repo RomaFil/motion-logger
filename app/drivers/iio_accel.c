@@ -220,12 +220,12 @@ static int read_accel(struct sensor *self, struct accel_sample *out)
 	int result;
 
 	if (dev->next_ms == 0)
-		dev->next_ms = monotonic_ms();
+		dev->next_ms = get_monotonic_ms();
 	result = wait_until(dev->next_ms);
 	if (result < 0)
 		return result; /* -EINTR: відлік ще не читали, нічого не втрачено */
 
-	now_ms = monotonic_ms();
+	now_ms = get_monotonic_ms();
 	/* Наступний момент від попереднього, а не від "зараз": затримки не накопичуються.
 	 * Якщо система відстала більше ніж на період, не наздоганяємо серією відліків підряд. */
 	dev->next_ms += dev->period_ms;

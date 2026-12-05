@@ -92,7 +92,7 @@ int ring_buffer_pop(struct ring_buffer *rb, struct sample *item);
  * Це знімок на мить виклику: поки ти читаєш відповідь, інший потік уже міг
  * покласти чи забрати запис. Параметр не const, бо функція бере замок.
  */
-size_t ring_buffer_count(struct ring_buffer *rb);
+size_t ring_buffer_get_count(struct ring_buffer *rb);
 
 /**
  * @brief Повертає true, якщо в буфері нічого немає (знімок на мить виклику).
