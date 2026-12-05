@@ -58,7 +58,8 @@ def write_accel(path, rng):
     gx, gy, gz = gravity_direction()
     phase = rng.uniform(0, 2 * math.pi)
     lines = [
-        "# SYNTHETIC DATA: вигадані дані, НЕ записані з плати (tests/data/make_synthetic_data.py).",
+        "# SYNTHETIC DATA: вигадані дані, НЕ записані з плати"
+        " (tests/data/make_synthetic_data.py).",
         "# Формат: t_ms,x_g,y_g,z_g (прискорення в g, 100 відліків на секунду).",
         "# Справжній запис кладеться на місце цього файлу з тим самим форматом.",
     ]

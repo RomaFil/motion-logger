@@ -8,7 +8,8 @@
 звіряє, де фільтр руху сказав "рух".
 
 Запуск на Pi (картка Pi OS, пакет python3-smbus2):
-    python3 scripts/record_accel.py --out app/tests/data --phases still:60,walking:60 --gps /dev/ttyAMA2
+    python3 scripts/record_accel.py --out app/tests/data --phases still:60,walking:60 \\
+        --gps /dev/ttyAMA2
 Без плати (перевірка сценарію): додайте --fake, тоді дані синтетичні.
 
 Скрипт сам підказує, що робити в кожну фазу ("лежить", "ходьба"). Фази задаються як мітка:секунди;
@@ -179,19 +180,28 @@ def record(args):
             truth.write("%d %d %s\n" % (round(begin), round(end), label))
 
     print("Готово: %d відліків у %s" % (samples, csv_path))
-    print("Далі: cd app && make update-sample-report && make check-samples (див. app/tests/data/README.md)")
+    print("Далі: cd app && make update-sample-report && make check-samples"
+          " (див. app/tests/data/README.md)")
     return 0
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", default="app/tests/data", help="каталог для accel_sample.csv, gps_sample.nmea, ground_truth.txt")
-    parser.add_argument("--phases", default="still:60,walking:60", help="мітка:секунди через кому, наприклад still:60,walking:60")
-    parser.add_argument("--rate", type=float, default=100.0, help="частота відліків, Гц (за замовчуванням 100)")
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--out", default="app/tests/data",
+                        help="каталог для accel_sample.csv, gps_sample.nmea, ground_truth.txt")
+    parser.add_argument("--phases", default="still:60,walking:60",
+                        help="мітка:секунди через кому, наприклад still:60,walking:60")
+    parser.add_argument("--rate", type=float, default=100.0,
+                        help="частота відліків, Гц (за замовчуванням 100)")
     parser.add_argument("--bus", type=int, default=1, help="номер I2C-шини (за замовчуванням 1)")
-    parser.add_argument("--address", type=lambda s: int(s, 0), default=MPU_ADDR, help="адреса MPU6050 (за замовчуванням 0x68)")
-    parser.add_argument("--gps", default="", help="послідовний порт GPS, наприклад /dev/ttyAMA2; без нього NMEA не записується")
-    parser.add_argument("--fake", action="store_true", help="синтетичні дані замість датчика (перевірка сценарію без плати)")
+    parser.add_argument("--address", type=lambda s: int(s, 0), default=MPU_ADDR,
+                        help="адреса MPU6050 (за замовчуванням 0x68)")
+    parser.add_argument("--gps", default="",
+                        help="послідовний порт GPS, наприклад /dev/ttyAMA2;"
+                             " без нього NMEA не записується")
+    parser.add_argument("--fake", action="store_true",
+                        help="синтетичні дані замість датчика (перевірка без плати)")
     args = parser.parse_args(argv)
     if args.rate <= 0 or args.rate > 1000:
         parser.error("--rate має бути в межах (0; 1000]")
