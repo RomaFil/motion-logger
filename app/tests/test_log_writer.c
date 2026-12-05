@@ -60,9 +60,8 @@ static size_t check_log_file(const char *path, size_t expected_lines)
 	FILE *file = fopen(path, "r");
 
 	CHECK(file != NULL);
-	if (file == NULL) {
+	if (file == NULL)
 		return 0;
-	}
 
 	while (fgets(line, sizeof(line), file) != NULL) {
 		long long time_ms;
@@ -146,9 +145,8 @@ static void test_stop_drains_prefilled_buffer(void)
 
 	make_temp_path(path);
 	CHECK(ring_buffer_init(&rb, storage, PREFILLED_SAMPLES) == 0);
-	for (i = 0; i < PREFILLED_SAMPLES; i++) {
+	for (i = 0; i < PREFILLED_SAMPLES; i++)
 		CHECK(push_value(&rb, i) == 0);
-	}
 
 	CHECK(log_writer_start(&lw, &rb, path) == 0);
 	CHECK(log_writer_stop(&lw, &stats) == 0);
@@ -168,11 +166,9 @@ static void *push_sequence(void *argument)
 	struct ring_buffer *rb = argument;
 	int32_t i;
 
-	for (i = 0; i < STREAMED_SAMPLES; i++) {
-		while (push_value(rb, i) != 0) {
+	for (i = 0; i < STREAMED_SAMPLES; i++)
+		while (push_value(rb, i) != 0)
 			sched_yield(); /* буфер повний: даємо записувачу забрати числа */
-		}
-	}
 
 	return NULL;
 }
@@ -216,9 +212,8 @@ static void test_second_run_appends_to_existing_file(void)
 	CHECK(ring_buffer_init(&rb, storage, SMALL_CAPACITY) == 0);
 
 	for (run = 0; run < 2; run++) {
-		for (i = 0; i < 3; i++) {
+		for (i = 0; i < 3; i++)
 			CHECK(push_value(&rb, run * 3 + i) == 0);
-		}
 		CHECK(log_writer_start(&lw, &rb, path) == 0);
 		CHECK(log_writer_stop(&lw, NULL) == 0);
 	}
@@ -288,9 +283,8 @@ static size_t fill_still_moving_still(struct ring_buffer *rb, int64_t *moving_st
 		double z_g = 1.0;
 		struct sample item;
 
-		if (moving) {
+		if (moving)
 			z_g += (i % 2 == 0) ? MOVING_AMPLITUDE_G : -MOVING_AMPLITUDE_G;
-		}
 		item = make_accel_item(time_ms, 0.0, 0.0, z_g);
 		CHECK(ring_buffer_push(rb, &item) == 0);
 	}
@@ -337,9 +331,8 @@ static size_t check_start_then_stop(const char *path, int64_t moving_start_ms,
 	FILE *file = fopen(path, "r");
 
 	CHECK(file != NULL);
-	if (file == NULL) {
+	if (file == NULL)
 		return 0;
-	}
 
 	while (fgets(line, sizeof(line), file) != NULL) {
 		if (parse_event_line(line, &time_ms, name, sizeof(name))) {
@@ -844,9 +837,8 @@ static void wait_until_written(struct ring_buffer *rb)
 	const struct timespec millisecond = {.tv_sec = 0, .tv_nsec = 1000000L};
 	const struct timespec settle = {.tv_sec = 0, .tv_nsec = SETTLE_MS * 1000000L};
 
-	while (!ring_buffer_is_empty(rb)) {
+	while (!ring_buffer_is_empty(rb))
 		nanosleep(&millisecond, NULL);
-	}
 	nanosleep(&settle, NULL);
 }
 
@@ -865,15 +857,13 @@ static void test_paused_samples_are_dropped_and_counted(void)
 	CHECK(log_writer_start(&lw, &rb, path) == 0);
 
 	log_writer_set_paused(&lw, true);
-	for (i = 0; i < 3; i++) {
+	for (i = 0; i < 3; i++)
 		CHECK(push_value(&rb, i) == 0);
-	}
 	wait_until_written(&rb);
 
 	log_writer_set_paused(&lw, false);
-	for (i = 0; i < 2; i++) {
+	for (i = 0; i < 2; i++)
 		CHECK(push_value(&rb, i) == 0);
-	}
 	CHECK(log_writer_stop(&lw, &stats) == 0);
 
 	CHECK(stats.paused == 3);
@@ -896,9 +886,8 @@ static void push_still_then_moving(struct ring_buffer *rb, int64_t start_ms)
 		double z_g = 1.0;
 		struct sample item;
 
-		if (i >= still_samples) {
+		if (i >= still_samples)
 			z_g += (i % 2 == 0) ? MOVING_AMPLITUDE_G : -MOVING_AMPLITUDE_G;
-		}
 		item = make_accel_item(start_ms + (int64_t)i * MS_PER_SAMPLE, 0.0, 0.0, z_g);
 		CHECK(ring_buffer_push(rb, &item) == 0);
 	}
@@ -945,13 +934,11 @@ static long count_file_lines(const char *path, char *first, size_t first_size)
 	long lines = 0;
 	FILE *file = fopen(path, "r");
 
-	if (file == NULL) {
+	if (file == NULL)
 		return -1;
-	}
 	while (fgets(line, sizeof(line), file) != NULL) {
-		if (lines == 0 && first != NULL) {
+		if (lines == 0 && first != NULL)
 			snprintf(first, first_size, "%s", line);
-		}
 		lines++;
 	}
 	fclose(file);
@@ -1043,9 +1030,8 @@ static void test_rotation_keeps_limited_number_of_files(void)
 
 	make_temp_path(path);
 	CHECK(ring_buffer_init(&rb, storage, PREFILLED_SAMPLES) == 0);
-	for (value = 0; value < 100; value++) {
+	for (value = 0; value < 100; value++)
 		CHECK(push_value(&rb, value) == 0);
-	}
 
 	CHECK(log_writer_start_with(&lw, &rb, path, &options) == 0);
 	CHECK(log_writer_stop(&lw, &stats) == 0);
@@ -1055,11 +1041,10 @@ static void test_rotation_keeps_limited_number_of_files(void)
 	for (i = 0; i <= 2; i++) {
 		struct stat info;
 
-		if (i == 0) {
+		if (i == 0)
 			snprintf(name, sizeof(name), "%s", path);
-		} else {
+		else
 			snprintf(name, sizeof(name), "%s.%u", path, i);
-		}
 		CHECK(count_file_lines(name, first, sizeof(first)) >= 1);
 		CHECK(strstr(first, "\"event\":\"open\"") != NULL);
 		CHECK(stat(name, &info) == 0 && info.st_size < 400 + LOG_WRITER_LINE_SIZE);
@@ -1238,9 +1223,8 @@ static void test_ui_mark_is_dropped_on_pause_but_shutdown_is_kept(void)
 		FILE *file = fopen(path, "r");
 		size_t used = file != NULL ? fread(text, 1, sizeof(text) - 1, file) : 0;
 
-		if (file != NULL) {
+		if (file != NULL)
 			fclose(file);
-		}
 		text[used] = '\0';
 		CHECK(strstr(text, "\"event\":\"SHUTDOWN\"") != NULL);
 		CHECK(strstr(text, "\"event\":\"MARK\"") == NULL);

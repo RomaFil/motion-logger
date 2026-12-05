@@ -257,9 +257,8 @@ int main(int argc, char **argv)
 
 cleanup:
 	ring_buffer_destroy(&buffer);
-	if (result >= 0 && shutdown_requested) {
+	if (result >= 0 && shutdown_requested)
 		return EXIT_SHUTDOWN_REQUESTED; /* лог дописано: скрипт автозапуску вимкне плату */
-	}
 	return result < 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
 
@@ -290,9 +289,8 @@ static int parse_options(int argc, char **argv, struct options *options)
 		} else if (has_value && strcmp(argv[i], REPLAY_OPTION) == 0) {
 			options->replay_path = argv[++i];
 		} else if (has_value && strcmp(argv[i], SPEED_OPTION) == 0) {
-			if (parse_speed(argv[++i], &options->replay_speed) < 0) {
+			if (parse_speed(argv[++i], &options->replay_speed) < 0)
 				return -EINVAL;
-			}
 			speed_given = true;
 		} else if (has_value && strcmp(argv[i], IIO_OPTION) == 0) {
 			options->iio_path = argv[++i];
@@ -301,16 +299,14 @@ static int parse_options(int argc, char **argv, struct options *options)
 		} else if (has_value && strcmp(argv[i], IIO_GYRO_OPTION) == 0) {
 			options->iio_gyro_path = argv[++i];
 		} else if (has_value && strcmp(argv[i], IIO_RATE_OPTION) == 0) {
-			if (parse_unsigned(argv[++i], &options->iio_rate_hz) < 0) {
+			if (parse_unsigned(argv[++i], &options->iio_rate_hz) < 0)
 				return -EINVAL;
-			}
 			rate_given = true;
 		} else if (has_value && strcmp(argv[i], GPS_OPTION) == 0) {
 			options->gps_path = argv[++i];
 		} else if (has_value && strcmp(argv[i], GPS_BAUD_OPTION) == 0) {
-			if (parse_unsigned(argv[++i], &options->gps_baud) < 0) {
+			if (parse_unsigned(argv[++i], &options->gps_baud) < 0)
 				return -EINVAL;
-			}
 			baud_given = true;
 		} else if (has_value && strcmp(argv[i], LOG_OPTION) == 0) {
 			options->log_path = argv[++i];
@@ -342,35 +338,28 @@ static int parse_options(int argc, char **argv, struct options *options)
 
 	primary_sources = (options->read_stdin ? 1 : 0) + (options->replay_path != NULL ? 1 : 0) +
 			  (options->iio_path != NULL ? 1 : 0);
-	if (primary_sources > 1) {
+	if (primary_sources > 1)
 		return -EINVAL; /* основне джерело акселерометра одне */
-	}
-	if (speed_given && options->replay_path == NULL) {
+	if (speed_given && options->replay_path == NULL)
 		return -EINVAL; /* швидкість має зміст лише для --replay */
-	}
 	if (rate_given && options->iio_path == NULL && options->iio_aux_path == NULL &&
 	    options->iio_gyro_path == NULL) {
 		return -EINVAL;
 	}
-	if (baud_given && options->gps_path == NULL) {
+	if (baud_given && options->gps_path == NULL)
 		return -EINVAL;
-	}
-	if ((options->log_max_mb > 0 || keep_given) && options->log_path == NULL) {
+	if ((options->log_max_mb > 0 || keep_given) && options->log_path == NULL)
 		return -EINVAL;
-	}
-	if (keep_given && options->log_max_mb == 0) {
+	if (keep_given && options->log_max_mb == 0)
 		return -EINVAL; /* старі файли бувають лише з ротацією */
-	}
-	if (options->raw_path != NULL && options->log_path == NULL) {
+	if (options->raw_path != NULL && options->log_path == NULL)
 		return -EINVAL; /* сирі відліки пише той самий записувач, що й лог */
-	}
 	if ((options->ui_active_low || options->ui_no_button || options->ui_no_button2) &&
 	    options->ui_chip == NULL) {
 		return -EINVAL;
 	}
-	if (options->ui_active_low && options->ui_no_button) {
+	if (options->ui_active_low && options->ui_no_button)
 		return -EINVAL; /* полярність кнопки без кнопки не має змісту */
-	}
 	if (options->ui_chip != NULL && options->log_path == NULL) {
 		return -EINVAL; /* світлодіоди й кнопка працюють із записувачем логу: без --log
 				   нічого показувати */
@@ -387,9 +376,8 @@ static int parse_speed(const char *text, double *speed)
 
 	errno = 0;
 	value = strtod(text, &end);
-	if (errno != 0 || end == text || *end != '\0' || !(value >= 0)) {
+	if (errno != 0 || end == text || *end != '\0' || !(value >= 0))
 		return -EINVAL;
-	}
 	*speed = value;
 
 	return 0;
@@ -401,14 +389,12 @@ static int parse_unsigned(const char *text, unsigned int *value)
 	char *end;
 	unsigned long parsed;
 
-	if (text[0] < '0' || text[0] > '9') {
+	if (text[0] < '0' || text[0] > '9')
 		return -EINVAL;
-	}
 	errno = 0;
 	parsed = strtoul(text, &end, 10);
-	if (errno != 0 || *end != '\0' || parsed == 0 || parsed > 4000000UL) {
+	if (errno != 0 || *end != '\0' || parsed == 0 || parsed > 4000000UL)
 		return -EINVAL;
-	}
 	*value = (unsigned int)parsed;
 
 	return 0;
@@ -421,9 +407,8 @@ static int resolve_iio(const char **path, char *resolved, const char *option)
 {
 	int result;
 
-	if (*path == NULL || strchr(*path, '/') != NULL) {
+	if (*path == NULL || strchr(*path, '/') != NULL)
 		return 0;
-	}
 	result = iio_accel_find(IIO_ACCEL_DEVICES_DIR, *path, resolved, IIO_PATH_SIZE);
 	if (result == -ENODEV) {
 		fprintf(stderr, "motion_logger: %s %s: no IIO device with this name in %s\n",
@@ -476,9 +461,8 @@ static int install_stop_handlers(void)
 	struct sigaction action = {.sa_handler = handle_stop_signal};
 
 	sigemptyset(&action.sa_mask);
-	if (sigaction(SIGINT, &action, NULL) < 0 || sigaction(SIGTERM, &action, NULL) < 0) {
+	if (sigaction(SIGINT, &action, NULL) < 0 || sigaction(SIGTERM, &action, NULL) < 0)
 		return -errno;
-	}
 
 	return 0;
 }
@@ -650,38 +634,30 @@ static int run_sources(const struct options *options, struct ring_buffer *buffer
 	}
 
 	for (i = 0; i < count; i++) {
-		if (!tasks[i].started) {
+		if (!tasks[i].started)
 			continue;
-		}
 		pthread_join(tasks[i].thread, NULL);
 		total->received += tasks[i].stats.received;
 		total->dropped += tasks[i].stats.dropped;
 		total->errors += tasks[i].stats.errors;
-		if (tasks[i].result < 0 && result == 0) {
+		if (tasks[i].result < 0 && result == 0)
 			result = tasks[i].result;
-		}
 	}
 
 cleanup:
-	if (player_open) {
+	if (player_open)
 		player.base.close(&player.base);
-	}
-	if (primary_iio_open) {
+	if (primary_iio_open)
 		primary_iio.base.close(&primary_iio.base);
-	}
-	if (aux_iio_open) {
+	if (aux_iio_open)
 		aux_iio.base.close(&aux_iio.base);
-	}
-	if (gyro_iio_open) {
+	if (gyro_iio_open)
 		gyro_iio.base.close(&gyro_iio.base);
-	}
-	if (gps_fd >= 0) {
+	if (gps_fd >= 0)
 		close(gps_fd);
-	}
 #ifdef HAVE_GPIOD
-	if (ui_open) {
+	if (ui_open)
 		ui_driver.base.close(&ui_driver.base);
-	}
 #endif
 
 	return result;
@@ -757,9 +733,8 @@ static void push_ui_event(const struct button2_context *context, int kind)
 {
 	struct sample item = {.source = SAMPLE_SOURCE_UI, .time_ms = monotonic_ms(), .value = kind};
 
-	if (ring_buffer_push(context->buffer, &item) < 0) {
+	if (ring_buffer_push(context->buffer, &item) < 0)
 		fprintf(stderr, "motion_logger: button event %d lost: buffer is full\n", kind);
-	}
 }
 
 /* Коротке натискання: позначка в лозі (на паузі записувач її відкине). */

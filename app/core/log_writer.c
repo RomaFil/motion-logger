@@ -80,16 +80,14 @@ int log_writer_format_line(char *out, size_t size, const char *source, int64_t t
 {
 	int length;
 
-	if (out == NULL || !is_valid_source(source)) {
+	if (out == NULL || !is_valid_source(source))
 		return -EINVAL;
-	}
 
 	length =
 	    snprintf(out, size, "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"value\":%" PRId32 "}\n",
 		     timestamp_ms, source, value);
-	if (length < 0 || (size_t)length >= size) {
+	if (length < 0 || (size_t)length >= size)
 		return -ENOSPC;
-	}
 
 	return length;
 }
@@ -99,22 +97,19 @@ int log_writer_format_event(char *out, size_t size, int64_t timestamp_ms, enum m
 	const char *name;
 	int length;
 
-	if (out == NULL) {
+	if (out == NULL)
 		return -EINVAL;
-	}
-	if (event == MOTION_EVENT_START) {
+	if (event == MOTION_EVENT_START)
 		name = "MOVE_START";
-	} else if (event == MOTION_EVENT_STOP) {
+	else if (event == MOTION_EVENT_STOP)
 		name = "MOVE_STOP";
-	} else {
+	else
 		return -EINVAL;
-	}
 
 	length = snprintf(out, size, "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"event\":\"%s\"}\n",
 			  timestamp_ms, ACCEL_SOURCE_NAME, name);
-	if (length < 0 || (size_t)length >= size) {
+	if (length < 0 || (size_t)length >= size)
 		return -ENOSPC;
-	}
 
 	return length;
 }
@@ -124,9 +119,8 @@ int log_writer_format_ui(char *out, size_t size, int64_t timestamp_ms, int kind,
 {
 	int length;
 
-	if (out == NULL) {
+	if (out == NULL)
 		return -EINVAL;
-	}
 	if (kind == SAMPLE_UI_MARK) {
 		length = snprintf(out, size,
 				  "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"event\":\"MARK\","
@@ -139,9 +133,8 @@ int log_writer_format_ui(char *out, size_t size, int64_t timestamp_ms, int kind,
 	} else {
 		return -EINVAL;
 	}
-	if (length < 0 || (size_t)length >= size) {
+	if (length < 0 || (size_t)length >= size)
 		return -ENOSPC;
-	}
 
 	return length;
 }
@@ -151,9 +144,8 @@ int log_writer_format_impact(char *out, size_t size, int64_t timestamp_ms,
 {
 	int length;
 
-	if (out == NULL || event == NULL) {
+	if (out == NULL || event == NULL)
 		return -EINVAL;
-	}
 	if (event->kind == IMPACT_EVENT_FREE_FALL) {
 		length = snprintf(out, size,
 				  "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"event\":\"FREE_FALL\","
@@ -167,9 +159,8 @@ int log_writer_format_impact(char *out, size_t size, int64_t timestamp_ms,
 	} else {
 		return -EINVAL;
 	}
-	if (length < 0 || (size_t)length >= size) {
+	if (length < 0 || (size_t)length >= size)
 		return -ENOSPC;
-	}
 
 	return length;
 }
@@ -179,18 +170,16 @@ int log_writer_format_row(char *out, size_t size, int64_t timestamp_ms,
 {
 	int length;
 
-	if (out == NULL || row == NULL || !isfinite(row->average_deviation_g)) {
+	if (out == NULL || row == NULL || !isfinite(row->average_deviation_g))
 		return -EINVAL;
-	}
 
 	length = snprintf(out, size,
 			  "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"second\":%" PRId64
 			  ",\"moving\":%s,\"avg_dev_g\":%.4f}\n",
 			  timestamp_ms, ACCEL_SOURCE_NAME, row->second,
 			  row->moving ? "true" : "false", row->average_deviation_g);
-	if (length < 0 || (size_t)length >= size) {
+	if (length < 0 || (size_t)length >= size)
 		return -ENOSPC;
-	}
 
 	return length;
 }
@@ -200,17 +189,15 @@ int log_writer_format_aux(char *out, size_t size, int64_t timestamp_ms, double x
 {
 	int length;
 
-	if (out == NULL || !isfinite(x_g) || !isfinite(y_g) || !isfinite(z_g)) {
+	if (out == NULL || !isfinite(x_g) || !isfinite(y_g) || !isfinite(z_g))
 		return -EINVAL;
-	}
 
 	length = snprintf(out, size,
 			  "{\"t_ms\":%" PRId64
 			  ",\"src\":\"%s\",\"x_g\":%.4f,\"y_g\":%.4f,\"z_g\":%.4f}\n",
 			  timestamp_ms, ACCEL2_SOURCE_NAME, x_g, y_g, z_g);
-	if (length < 0 || (size_t)length >= size) {
+	if (length < 0 || (size_t)length >= size)
 		return -ENOSPC;
-	}
 
 	return length;
 }
@@ -225,9 +212,8 @@ int log_writer_format_gyro(char *out, size_t size, const struct sample *sample)
 	}
 
 	if (sample->has_temperature) {
-		if (!isfinite(sample->temperature_c)) {
+		if (!isfinite(sample->temperature_c))
 			return -EINVAL;
-		}
 		length =
 		    snprintf(out, size,
 			     "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"x_dps\":%.2f,\"y_dps\":%.2f,"
@@ -241,9 +227,8 @@ int log_writer_format_gyro(char *out, size_t size, const struct sample *sample)
 		    "\"z_dps\":%.2f}\n",
 		    sample->time_ms, GYRO_SOURCE_NAME, sample->x_g, sample->y_g, sample->z_g);
 	}
-	if (length < 0 || (size_t)length >= size) {
+	if (length < 0 || (size_t)length >= size)
 		return -ENOSPC;
-	}
 
 	return length;
 }
@@ -254,22 +239,19 @@ int log_writer_format_gps(char *out, size_t size, const struct sample *sample)
 	size_t used;
 	int length;
 
-	if (out == NULL || sample == NULL || sample->source != SAMPLE_SOURCE_GPS) {
+	if (out == NULL || sample == NULL || sample->source != SAMPLE_SOURCE_GPS)
 		return -EINVAL;
-	}
-	if (sample->satellites < 0) {
+	if (sample->satellites < 0)
 		snprintf(sats, sizeof(sats), "null");
-	} else {
+	else
 		snprintf(sats, sizeof(sats), "%d", sample->satellites);
-	}
 
 	if (!sample->gps_fix) {
 		length = snprintf(
 		    out, size, "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"fix\":false,\"sats\":%s}\n",
 		    sample->time_ms, GPS_SOURCE_NAME, sats);
-		if (length < 0 || (size_t)length >= size) {
+		if (length < 0 || (size_t)length >= size)
 			return -ENOSPC;
-		}
 		return length;
 	}
 	if (!isfinite(sample->latitude_deg) || !isfinite(sample->longitude_deg) ||
@@ -284,9 +266,8 @@ int log_writer_format_gps(char *out, size_t size, const struct sample *sample)
 		     "\"speed_knots\":%.2f,\"sats\":%s",
 		     sample->time_ms, GPS_SOURCE_NAME, sample->latitude_deg, sample->longitude_deg,
 		     sample->speed_knots, sats);
-	if (length < 0 || (size_t)length >= size) {
+	if (length < 0 || (size_t)length >= size)
 		return -ENOSPC;
-	}
 	used = (size_t)length;
 
 	/* Необов'язкові поля йдуть ПІСЛЯ основних і лише коли відомі: старі розбирачі лога їх не
@@ -294,42 +275,36 @@ int log_writer_format_gps(char *out, size_t size, const struct sample *sample)
 	if (sample->has_utc) {
 		char text[UTC_TIME_TEXT_SIZE];
 
-		if (utc_time_format(text, sizeof(text), sample->utc_epoch_s) < 0) {
+		if (utc_time_format(text, sizeof(text), sample->utc_epoch_s) < 0)
 			return -EINVAL;
-		}
 		length = snprintf(out + used, size - used, ",\"utc\":\"%s\"", text);
-		if (length < 0 || (size_t)length >= size - used) {
+		if (length < 0 || (size_t)length >= size - used)
 			return -ENOSPC;
-		}
 		used += (size_t)length;
 	}
 	if (sample->has_altitude) {
 		length = snprintf(out + used, size - used, ",\"alt_m\":%.1f", sample->altitude_m);
-		if (length < 0 || (size_t)length >= size - used) {
+		if (length < 0 || (size_t)length >= size - used)
 			return -ENOSPC;
-		}
 		used += (size_t)length;
 	}
 	if (sample->has_course) {
 		length =
 		    snprintf(out + used, size - used, ",\"course_deg\":%.1f", sample->course_deg);
-		if (length < 0 || (size_t)length >= size - used) {
+		if (length < 0 || (size_t)length >= size - used)
 			return -ENOSPC;
-		}
 		used += (size_t)length;
 	}
 	if (sample->has_hdop) {
 		length = snprintf(out + used, size - used, ",\"hdop\":%.2f", sample->hdop);
-		if (length < 0 || (size_t)length >= size - used) {
+		if (length < 0 || (size_t)length >= size - used)
 			return -ENOSPC;
-		}
 		used += (size_t)length;
 	}
 
 	length = snprintf(out + used, size - used, "}\n");
-	if (length < 0 || (size_t)length >= size - used) {
+	if (length < 0 || (size_t)length >= size - used)
 		return -ENOSPC;
-	}
 
 	return (int)(used + (size_t)length);
 }
@@ -340,22 +315,19 @@ int log_writer_format_open(char *out, size_t size, int64_t timestamp_ms, const c
 	char quoted[BOOT_ID_LENGTH + 3];
 	int length;
 
-	if (out == NULL || (boot_id != NULL && !is_valid_boot_id(boot_id))) {
+	if (out == NULL || (boot_id != NULL && !is_valid_boot_id(boot_id)))
 		return -EINVAL;
-	}
-	if (boot_id != NULL) {
+	if (boot_id != NULL)
 		snprintf(quoted, sizeof(quoted), "\"%s\"", boot_id);
-	} else {
+	else
 		snprintf(quoted, sizeof(quoted), "null");
-	}
 
 	length = snprintf(out, size,
 			  "{\"t_ms\":%" PRId64 ",\"src\":\"%s\",\"event\":\"open\",\"boot_id\":%s,"
 			  "\"unix_ms\":%" PRId64 "}\n",
 			  timestamp_ms, LOG_SOURCE_NAME, quoted, unix_ms);
-	if (length < 0 || (size_t)length >= size) {
+	if (length < 0 || (size_t)length >= size)
 		return -ENOSPC;
-	}
 
 	return length;
 }
@@ -370,22 +342,19 @@ int log_writer_start_with(struct log_writer *lw, struct ring_buffer *rb, const c
 {
 	int error;
 
-	if (lw == NULL || rb == NULL || path == NULL) {
+	if (lw == NULL || rb == NULL || path == NULL)
 		return -EINVAL;
-	}
 	if (options != NULL && options->max_bytes > 0 &&
 	    (options->keep < 1 || options->keep > LOG_WRITER_MAX_KEEP)) {
 		return -EINVAL;
 	}
 	/* Запас на суфікс ".99" ротації. */
-	if (strlen(path) + 4 >= sizeof(lw->path)) {
+	if (strlen(path) + 4 >= sizeof(lw->path))
 		return -ENAMETOOLONG;
-	}
 
 	error = init_detector(lw);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	strcpy(lw->path, path);
 	lw->max_bytes = options != NULL ? options->max_bytes : 0;
@@ -396,9 +365,8 @@ int log_writer_start_with(struct log_writer *lw, struct ring_buffer *rb, const c
 	memset(&lw->stats, 0, sizeof(lw->stats));
 
 	error = open_log(lw);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	lw->raw_fd = -1;
 	if (options != NULL && options->raw_path != NULL) {
@@ -425,9 +393,8 @@ int log_writer_start_with(struct log_writer *lw, struct ring_buffer *rb, const c
 	error = pthread_create(&lw->thread, NULL, run_writer_thread, lw);
 	if (error != 0) {
 		close(lw->fd);
-		if (lw->raw_fd >= 0) {
+		if (lw->raw_fd >= 0)
 			close(lw->raw_fd);
-		}
 		return -error;
 	}
 
@@ -436,9 +403,8 @@ int log_writer_start_with(struct log_writer *lw, struct ring_buffer *rb, const c
 
 void log_writer_set_paused(struct log_writer *lw, bool paused)
 {
-	if (lw == NULL) {
+	if (lw == NULL)
 		return;
-	}
 	if (!paused) {
 		/* Спершу скидання, потім зняття паузи. Ознаку руху скидаємо одразу: поки записувач
 		 * дійде до першого відліку, світлодіоди не повинні показувати рух до паузи. */
@@ -457,25 +423,21 @@ int log_writer_stop(struct log_writer *lw, struct log_writer_stats *stats)
 {
 	int result = 0;
 
-	if (lw == NULL) {
+	if (lw == NULL)
 		return -EINVAL;
-	}
 
 	atomic_store(&lw->stop_requested, true);
 	pthread_join(lw->thread, NULL);
 
 	/* Після join потік уже не пише, тож підсумок можна читати без замка. */
-	if (stats != NULL) {
+	if (stats != NULL)
 		*stats = lw->stats;
-	}
 
 	sync_if_due(lw, true);
-	if (lw->fd >= 0 && close(lw->fd) < 0) {
+	if (lw->fd >= 0 && close(lw->fd) < 0)
 		result = -errno;
-	}
-	if (lw->raw_fd >= 0 && close(lw->raw_fd) < 0 && result == 0) {
+	if (lw->raw_fd >= 0 && close(lw->raw_fd) < 0 && result == 0)
 		result = -errno;
-	}
 
 	return result;
 }
@@ -489,9 +451,8 @@ static int init_detector(struct log_writer *lw)
 	int error = motion_report_init(&lw->detector, MOTION_DEFAULT_WINDOW,
 				       MOTION_DEFAULT_THRESHOLD_G, MOTION_DEFAULT_CONFIRM);
 
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	return motion_report_set_release(&lw->detector, MOTION_DEFAULT_RELEASE_G);
 }
@@ -501,9 +462,8 @@ static int open_raw_file(const char *path)
 {
 	int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, LOG_FILE_MODE);
 
-	if (fd < 0) {
+	if (fd < 0)
 		return -errno;
-	}
 	if (write_all(fd, RAW_HEADER, strlen(RAW_HEADER)) < 0) {
 		int error = -errno;
 
@@ -520,21 +480,18 @@ static bool is_valid_source(const char *source)
 	size_t length;
 	size_t i;
 
-	if (source == NULL) {
+	if (source == NULL)
 		return false;
-	}
 
 	length = strlen(source);
-	if (length == 0 || length >= LOG_WRITER_SOURCE_SIZE) {
+	if (length == 0 || length >= LOG_WRITER_SOURCE_SIZE)
 		return false;
-	}
 
 	for (i = 0; i < length; i++) {
 		char c = source[i];
 
-		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_')) {
+		if (!((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_'))
 			return false;
-		}
 	}
 
 	return true;
@@ -558,9 +515,8 @@ static void *run_writer_thread(void *argument)
 			sync_if_due(lw, false);
 			continue;
 		}
-		if (stopping) {
+		if (stopping)
 			break;
-		}
 		sync_if_due(lw, false);
 		sleep_idle();
 	}
@@ -635,22 +591,19 @@ static void write_accel_sample(struct log_writer *lw, const struct sample *item)
 	if (update.row_ready) {
 		length = log_writer_format_row(line, sizeof(line), item->time_ms, &update.row);
 		write_line(lw, line, length);
-		if (length >= 0) {
+		if (length >= 0)
 			lw->stats.rows++;
-		}
 	}
 	write_impact_events(lw, item);
-	if (update.event == MOTION_EVENT_NONE) {
+	if (update.event == MOTION_EVENT_NONE)
 		return;
-	}
 
 	atomic_store(&lw->moving, update.event == MOTION_EVENT_START);
 
 	length = log_writer_format_event(line, sizeof(line), item->time_ms, update.event);
 	write_line(lw, line, length);
-	if (length >= 0) {
+	if (length >= 0)
 		lw->stats.events++;
-	}
 }
 
 /* Програмні події вільного падіння й удару з потоку відліків основного акселерометра. */
@@ -665,9 +618,8 @@ static void write_impact_events(struct log_writer *lw, const struct sample *item
 		return; /* час спадає чи число не скінченне: відлік уже порахований як помилка вище
 			 */
 	}
-	if (event.kind == IMPACT_EVENT_NONE) {
+	if (event.kind == IMPACT_EVENT_NONE)
 		return;
-	}
 
 	length = log_writer_format_impact(line, sizeof(line), item->time_ms, &event);
 	write_line(lw, line, length);
@@ -683,9 +635,8 @@ static void write_aux_sample(struct log_writer *lw, const struct sample *item)
 	char line[LOG_WRITER_LINE_SIZE];
 	int length;
 
-	if (lw->aux_seen && item->time_ms - lw->last_aux_ms < AUX_PERIOD_MS) {
+	if (lw->aux_seen && item->time_ms - lw->last_aux_ms < AUX_PERIOD_MS)
 		return;
-	}
 
 	length = log_writer_format_aux(line, sizeof(line), item->time_ms, item->x_g, item->y_g,
 				       item->z_g);
@@ -703,9 +654,8 @@ static void write_gyro_sample(struct log_writer *lw, const struct sample *item)
 	char line[LOG_WRITER_LINE_SIZE];
 	int length;
 
-	if (lw->gyro_seen && item->time_ms - lw->last_gyro_ms < GYRO_PERIOD_MS) {
+	if (lw->gyro_seen && item->time_ms - lw->last_gyro_ms < GYRO_PERIOD_MS)
 		return;
-	}
 
 	length = log_writer_format_gyro(line, sizeof(line), item);
 	write_line(lw, line, length);
@@ -733,9 +683,8 @@ static void write_ui_sample(struct log_writer *lw, const struct sample *item)
 				      item->value == SAMPLE_UI_MARK ? lw->marks + 1 : 0);
 	write_line(lw, line, length);
 	if (length >= 0) {
-		if (item->value == SAMPLE_UI_MARK) {
+		if (item->value == SAMPLE_UI_MARK)
 			lw->marks++;
-		}
 		lw->stats.events++;
 		lw->stats.ui++;
 	}
@@ -748,9 +697,8 @@ static void write_gps_sample(struct log_writer *lw, const struct sample *item)
 	int length = log_writer_format_gps(line, sizeof(line), item);
 
 	write_line(lw, line, length);
-	if (length >= 0) {
+	if (length >= 0)
 		lw->stats.gps++;
-	}
 }
 
 /* Записує готовий рядок одним викликом (length < 0 це помилка форматування); рахує результат. */
@@ -764,9 +712,8 @@ static void write_line(struct log_writer *lw, const char *line, int length)
 	lw->stats.written++;
 	lw->size += (uint64_t)length;
 	lw->dirty = true;
-	if (lw->max_bytes > 0 && lw->size >= lw->max_bytes) {
+	if (lw->max_bytes > 0 && lw->size >= lw->max_bytes)
 		rotate(lw);
-	}
 }
 
 /* Рядок "src":"log","event":"open": після кожного відкриття файлу, якщо його просили. */
@@ -776,9 +723,8 @@ static void write_open_marker(struct log_writer *lw)
 	char line[LOG_WRITER_LINE_SIZE];
 	int length;
 
-	if (!lw->open_marker) {
+	if (!lw->open_marker)
 		return;
-	}
 	read_boot_id(boot_id, sizeof(boot_id));
 	length = log_writer_format_open(line, sizeof(line), monotonic_ms(),
 					boot_id[0] != '\0' ? boot_id : NULL, realtime_ms());
@@ -791,9 +737,8 @@ static int open_log(struct log_writer *lw)
 	struct stat info;
 
 	lw->fd = open(lw->path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, LOG_FILE_MODE);
-	if (lw->fd < 0) {
+	if (lw->fd < 0)
 		return -errno;
-	}
 	lw->size = fstat(lw->fd, &info) == 0 ? (uint64_t)info.st_size : 0;
 
 	return 0;
@@ -816,14 +761,12 @@ static void rotate(struct log_writer *lw)
 	for (i = lw->keep; i > 1; i--) {
 		snprintf(from, sizeof(from), "%s.%u", lw->path, i - 1);
 		snprintf(to, sizeof(to), "%s.%u", lw->path, i);
-		if (rename(from, to) < 0 && errno != ENOENT) {
+		if (rename(from, to) < 0 && errno != ENOENT)
 			lw->stats.failed++;
-		}
 	}
 	snprintf(to, sizeof(to), "%s.1", lw->path);
-	if (rename(lw->path, to) < 0) {
+	if (rename(lw->path, to) < 0)
 		lw->stats.failed++;
-	}
 
 	if (open_log(lw) < 0) {
 		lw->stats.failed++; /* наступні рядки порахуються як помилки, програма не впаде */
@@ -838,15 +781,12 @@ static void sync_if_due(struct log_writer *lw, bool force)
 {
 	int64_t now = monotonic_ms();
 
-	if (!lw->dirty || lw->fd < 0) {
+	if (!lw->dirty || lw->fd < 0)
 		return;
-	}
-	if (!force && now - lw->last_sync_ms < LOG_WRITER_SYNC_INTERVAL_MS) {
+	if (!force && now - lw->last_sync_ms < LOG_WRITER_SYNC_INTERVAL_MS)
 		return;
-	}
-	if (fdatasync(lw->fd) < 0) {
+	if (fdatasync(lw->fd) < 0)
 		lw->stats.failed++;
-	}
 	lw->dirty = false;
 	lw->last_sync_ms = now;
 }
@@ -856,15 +796,13 @@ static bool is_valid_boot_id(const char *boot_id)
 {
 	size_t i;
 
-	if (strlen(boot_id) != BOOT_ID_LENGTH) {
+	if (strlen(boot_id) != BOOT_ID_LENGTH)
 		return false;
-	}
 	for (i = 0; i < BOOT_ID_LENGTH; i++) {
 		char c = boot_id[i];
 
-		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == '-')) {
+		if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || c == '-'))
 			return false;
-		}
 	}
 
 	return true;
@@ -877,9 +815,8 @@ static void read_boot_id(char *out, size_t size)
 	ssize_t length;
 
 	out[0] = '\0';
-	if (fd < 0) {
+	if (fd < 0)
 		return;
-	}
 	length = read(fd, out, size - 1);
 	close(fd);
 	if (length <= 0) {
@@ -888,9 +825,8 @@ static void read_boot_id(char *out, size_t size)
 	}
 	out[length] = '\0';
 	out[strcspn(out, "\n")] = '\0';
-	if (!is_valid_boot_id(out)) {
+	if (!is_valid_boot_id(out))
 		out[0] = '\0';
-	}
 }
 
 static int64_t realtime_ms(void)
@@ -909,9 +845,8 @@ static void write_raw_sample(struct log_writer *lw, const struct sample *item)
 	char line[ACCEL_CSV_MAX_LINE];
 	int length;
 
-	if (lw->raw_fd < 0) {
+	if (lw->raw_fd < 0)
 		return;
-	}
 
 	length = snprintf(line, sizeof(line), "%" PRId64 ",%.5f,%.5f,%.5f\n", item->time_ms,
 			  item->x_g, item->y_g, item->z_g);

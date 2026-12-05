@@ -60,9 +60,8 @@ static void add_repeated(struct motion_filter *filter, size_t n, double x, doubl
 {
 	size_t i;
 
-	for (i = 0; i < n; i++) {
+	for (i = 0; i < n; i++)
 		CHECK(motion_filter_add_sample(filter, x, y, z) == 0);
-	}
 }
 
 static void test_init_rejects_bad_arguments(void)
@@ -182,9 +181,8 @@ static void test_walking_is_motion_once_window_is_full(void)
 		double z = 1.0 + WALK_AMPLITUDE_G * sin(2.0 * PI * STEPS_PER_SECOND * time_s);
 
 		CHECK(motion_filter_add_sample(&filter, 0.0, 0.0, z) == 0);
-		if (i + 1 >= WINDOW) {
+		if (i + 1 >= WINDOW)
 			CHECK(motion_filter_is_moving(&filter));
-		}
 	}
 }
 

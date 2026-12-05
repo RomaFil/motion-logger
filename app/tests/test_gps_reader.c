@@ -323,9 +323,8 @@ static void *feed_in_small_chunks(void *arg)
 		size_t chunk =
 		    length - offset < FEED_CHUNK_BYTES ? length - offset : FEED_CHUNK_BYTES;
 
-		if (write(feeder->fd, feeder->text + offset, chunk) != (ssize_t)chunk) {
+		if (write(feeder->fd, feeder->text + offset, chunk) != (ssize_t)chunk)
 			break;
-		}
 		offset += chunk;
 		nanosleep(&pause, NULL);
 	}

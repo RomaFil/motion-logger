@@ -35,9 +35,8 @@ static enum button_gesture_event held(struct button_gesture *gesture, int64_t he
 {
 	int stage;
 
-	if (gesture->long_fired) {
+	if (gesture->long_fired)
 		return BUTTON_GESTURE_NONE;
-	}
 	if (held_ms >= BUTTON_GESTURE_LONG_MS) {
 		gesture->long_fired = true;
 		gesture->stage = BUTTON_GESTURE_LONG_MS / BUTTON_GESTURE_STEP_MS;

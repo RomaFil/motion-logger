@@ -19,9 +19,8 @@ int write_all(int fd, const void *data, size_t length)
 		ssize_t written = write(fd, cursor, length);
 
 		if (written < 0) {
-			if (errno == EINTR) {
+			if (errno == EINTR)
 				continue;
-			}
 			return -errno;
 		}
 		cursor += written;

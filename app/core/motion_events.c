@@ -8,9 +8,8 @@
 
 int motion_events_init(struct motion_events *events, size_t confirm_samples)
 {
-	if (events == NULL || confirm_samples == 0) {
+	if (events == NULL || confirm_samples == 0)
 		return -EINVAL;
-	}
 
 	events->moving = false;
 	events->confirm_samples = confirm_samples;
@@ -28,9 +27,8 @@ enum motion_event motion_events_update(struct motion_events *events, bool moving
 	}
 
 	events->streak++;
-	if (events->streak < events->confirm_samples) {
+	if (events->streak < events->confirm_samples)
 		return MOTION_EVENT_NONE;
-	}
 
 	events->moving = moving_now;
 	events->streak = 0;

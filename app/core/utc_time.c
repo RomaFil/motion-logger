@@ -56,9 +56,8 @@ int utc_time_format(char *out, size_t size, int64_t epoch)
 	int month;
 	int day;
 
-	if (out == NULL || size < UTC_TIME_TEXT_SIZE || epoch < 0 || epoch > MAX_EPOCH) {
+	if (out == NULL || size < UTC_TIME_TEXT_SIZE || epoch < 0 || epoch > MAX_EPOCH)
 		return -1;
-	}
 
 	days = epoch / SECONDS_PER_DAY;
 	rest = epoch % SECONDS_PER_DAY;

@@ -21,14 +21,12 @@ int ring_buffer_init(struct ring_buffer *rb, struct sample *storage, size_t capa
 {
 	int error;
 
-	if (rb == NULL || storage == NULL || capacity == 0) {
+	if (rb == NULL || storage == NULL || capacity == 0)
 		return -EINVAL;
-	}
 
 	error = pthread_mutex_init(&rb->lock, NULL);
-	if (error != 0) {
+	if (error != 0)
 		return -error;
-	}
 
 	rb->items = storage;
 	rb->capacity = capacity;
@@ -41,9 +39,8 @@ int ring_buffer_init(struct ring_buffer *rb, struct sample *storage, size_t capa
 
 void ring_buffer_destroy(struct ring_buffer *rb)
 {
-	if (rb == NULL) {
+	if (rb == NULL)
 		return;
-	}
 
 	pthread_mutex_destroy(&rb->lock);
 }
@@ -52,9 +49,8 @@ int ring_buffer_push(struct ring_buffer *rb, const struct sample *item)
 {
 	int result = 0;
 
-	if (rb == NULL || item == NULL) {
+	if (rb == NULL || item == NULL)
 		return -EINVAL;
-	}
 
 	pthread_mutex_lock(&rb->lock);
 	if (is_full_locked(rb)) {
@@ -74,9 +70,8 @@ int ring_buffer_pop(struct ring_buffer *rb, struct sample *item)
 {
 	int result = 0;
 
-	if (rb == NULL || item == NULL) {
+	if (rb == NULL || item == NULL)
 		return -EINVAL;
-	}
 
 	pthread_mutex_lock(&rb->lock);
 	if (is_empty_locked(rb)) {
@@ -128,9 +123,8 @@ bool ring_buffer_is_full(struct ring_buffer *rb)
 static size_t next_index(size_t index, size_t capacity)
 {
 	index++;
-	if (index == capacity) {
+	if (index == capacity)
 		index = 0;
-	}
 
 	return index;
 }

@@ -35,16 +35,13 @@ static int fake_wait_button2(struct ui_io *self, int timeout_ms, bool *active)
 	int level = 0;
 
 	(void)timeout_ms;
-	if (io->waits < io->level_count) {
+	if (io->waits < io->level_count)
 		level = io->levels[io->waits];
-	}
 	io->waits++;
-	if (io->waits >= io->level_count) {
+	if (io->waits >= io->level_count)
 		*io->stop = 1; /* сценарій закінчився: просимо контролер зупинитись */
-	}
-	if (level < 0) {
+	if (level < 0)
 		return level;
-	}
 	*active = level != 0;
 
 	return 0;
@@ -54,12 +51,10 @@ static int fake_set_overlay(struct ui_io *self, int mask)
 {
 	struct fake_io *io = (struct fake_io *)self;
 
-	if (io->overlay_error != 0) {
+	if (io->overlay_error != 0)
 		return io->overlay_error;
-	}
-	if (io->overlay_count < MAX_OVERLAYS) {
+	if (io->overlay_count < MAX_OVERLAYS)
 		io->overlays[io->overlay_count] = mask;
-	}
 	io->overlay_count++;
 
 	return 0;
@@ -126,9 +121,8 @@ static void test_hold_shows_progress_then_shuts_down_once(void)
 
 	make_io(&io, NULL, 0, &stop);
 	make_controller(&ctl, &io, &app);
-	for (t = 0; t <= 4000; t += BUTTON2_WAIT_MS) {
+	for (t = 0; t <= 4000; t += BUTTON2_WAIT_MS)
 		CHECK(button2_controller_step(&ctl, true, t) == 0);
-	}
 	CHECK(app.shutdowns == 1);
 	CHECK(app.marks == 0);
 	CHECK(io.overlay_count == 3);
@@ -152,9 +146,8 @@ static void test_release_before_three_seconds_cancels(void)
 
 	make_io(&io, NULL, 0, &stop);
 	make_controller(&ctl, &io, &app);
-	for (t = 0; t <= 2000; t += BUTTON2_WAIT_MS) {
+	for (t = 0; t <= 2000; t += BUTTON2_WAIT_MS)
 		CHECK(button2_controller_step(&ctl, true, t) == 0);
-	}
 	CHECK(button2_controller_step(&ctl, false, 2100) == 0);
 	CHECK(app.marks == 0 && app.shutdowns == 0);
 	CHECK(io.overlay_count == 3);
@@ -239,9 +232,8 @@ static void test_run_keeps_overlay_after_shutdown(void)
 
 	make_io(&io, NULL, 0, &stop);
 	make_controller(&ctl, &io, &app);
-	for (t = 0; t <= 3000; t += BUTTON2_WAIT_MS) {
+	for (t = 0; t <= 3000; t += BUTTON2_WAIT_MS)
 		CHECK(button2_controller_step(&ctl, true, t) == 0);
-	}
 	CHECK(app.shutdowns == 1);
 	stop = 1;
 	CHECK(button2_controller_run(&ctl, &stop) == 0);
@@ -259,9 +251,8 @@ int main(void)
 	test_run_stops_with_the_input_error();
 	test_run_keeps_overlay_after_shutdown();
 
-	if (failures == 0) {
+	if (failures == 0)
 		printf("test_button2_controller: all checks passed\n");
-	}
 
 	return failures == 0 ? 0 : 1;
 }

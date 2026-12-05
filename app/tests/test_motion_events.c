@@ -32,9 +32,8 @@ static void test_no_event_while_state_is_unchanged(void)
 	int i;
 
 	CHECK(motion_events_init(&events, CONFIRM) == 0);
-	for (i = 0; i < 100; i++) {
+	for (i = 0; i < 100; i++)
 		CHECK(motion_events_update(&events, false) == MOTION_EVENT_NONE);
-	}
 }
 
 static void test_start_needs_confirm_samples_in_a_row(void)
@@ -56,9 +55,8 @@ static void test_stop_needs_confirm_samples_in_a_row(void)
 	int i;
 
 	CHECK(motion_events_init(&events, CONFIRM) == 0);
-	for (i = 0; i < CONFIRM; i++) {
+	for (i = 0; i < CONFIRM; i++)
 		(void)motion_events_update(&events, true);
-	}
 
 	CHECK(motion_events_update(&events, false) == MOTION_EVENT_NONE);
 	CHECK(motion_events_update(&events, false) == MOTION_EVENT_NONE);

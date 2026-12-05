@@ -46,9 +46,8 @@ int gpiod_ui_open(struct gpiod_ui *ui, const struct gpiod_ui_config *config)
 {
 	int result;
 
-	if (ui == NULL || config == NULL || config->chip == NULL) {
+	if (ui == NULL || config == NULL || config->chip == NULL)
 		return -EINVAL;
-	}
 	memset(ui, 0, sizeof(*ui));
 	ui->button_active_high = config->button_active_high;
 	button_filter_init(&ui->button_filter);
@@ -72,29 +71,24 @@ int gpiod_ui_open(struct gpiod_ui *ui, const struct gpiod_ui_config *config)
 	if (config->use_button) {
 		result = request_button(ui, &ui->button, config->button_line,
 					config->button_active_high);
-		if (result < 0) {
+		if (result < 0)
 			goto fail;
-		}
 		if (config->use_button2) {
 			result = request_button(ui, &ui->button2, config->button2_line,
 						config->button_active_high);
-			if (result < 0) {
+			if (result < 0)
 				goto fail;
-			}
 		}
 	}
 	result = request_led(ui, UI_VIEW_BEFORE, config->before_line);
-	if (result < 0) {
+	if (result < 0)
 		goto fail;
-	}
 	result = request_led(ui, UI_VIEW_MOVING, config->moving_line);
-	if (result < 0) {
+	if (result < 0)
 		goto fail;
-	}
 	result = request_led(ui, UI_VIEW_AFTER, config->after_line);
-	if (result < 0) {
+	if (result < 0)
 		goto fail;
-	}
 
 	return 0;
 
@@ -117,9 +111,8 @@ static int request_button(struct gpiod_ui *ui, struct gpiod_line **target, unsig
 	int result;
 
 	*target = gpiod_chip_get_line(ui->chip, line);
-	if (*target == NULL) {
+	if (*target == NULL)
 		return -errno;
-	}
 	result = gpiod_line_request_both_edges_events_flags(*target, CONSUMER, flags);
 
 	return result < 0 ? -errno : 0;
@@ -129,9 +122,8 @@ static int request_button(struct gpiod_ui *ui, struct gpiod_line **target, unsig
 static int request_led(struct gpiod_ui *ui, int index, unsigned int line)
 {
 	ui->led[index] = gpiod_chip_get_line(ui->chip, line);
-	if (ui->led[index] == NULL) {
+	if (ui->led[index] == NULL)
 		return -errno;
-	}
 
 	return gpiod_line_request_output(ui->led[index], CONSUMER, 0) < 0 ? -errno : 0;
 }
@@ -167,16 +159,13 @@ static int wait_press(struct ui_io *self, int timeout_ms)
 		int ready = gpiod_line_event_wait(ui->button, &timeout);
 		int level;
 
-		if (ready < 0) {
+		if (ready < 0)
 			return errno == EINTR ? 0 : -errno;
-		}
-		if (ready == 0) {
+		if (ready == 0)
 			return 0;
-		}
 		level = settle_and_read_level(ui, ui->button);
-		if (level < 0) {
+		if (level < 0)
 			return level;
-		}
 		if (button_filter_update(&ui->button_filter,
 					 (level != 0) == ui->button_active_high)) {
 			return 1;
@@ -196,15 +185,12 @@ static int settle_and_read_level(struct gpiod_ui *ui, struct gpiod_line *line)
 	int level;
 
 	(void)ui;
-	if (gpiod_line_event_read(line, &event) < 0) {
+	if (gpiod_line_event_read(line, &event) < 0)
 		return -errno;
-	}
 	nanosleep(&settle, NULL);
-	while (gpiod_line_event_wait(line, &none) > 0) {
-		if (gpiod_line_event_read(line, &event) < 0) {
+	while (gpiod_line_event_wait(line, &none) > 0)
+		if (gpiod_line_event_read(line, &event) < 0)
 			return -errno;
-		}
-	}
 	level = gpiod_line_get_value(line);
 
 	return level < 0 ? -errno : level;
@@ -231,11 +217,9 @@ static int apply_mask(struct gpiod_ui *ui, int mask)
 {
 	int i;
 
-	for (i = 0; i < GPIOD_UI_LED_COUNT; i++) {
-		if (gpiod_line_set_value(ui->led[i], (mask >> i) & 1) < 0) {
+	for (i = 0; i < GPIOD_UI_LED_COUNT; i++)
+		if (gpiod_line_set_value(ui->led[i], (mask >> i) & 1) < 0)
 			return -errno;
-		}
-	}
 
 	return 0;
 }
@@ -253,9 +237,8 @@ static int show(struct ui_io *self, enum ui_view view)
 	pthread_mutex_lock(&ui->led_lock);
 	ui->last_view = view;
 	ui->last_view_valid = true;
-	if (ui->overlay < 0) {
+	if (ui->overlay < 0)
 		result = apply_mask(ui, view_mask(view));
-	}
 	pthread_mutex_unlock(&ui->led_lock);
 
 	return result;
@@ -268,11 +251,10 @@ static int set_overlay(struct ui_io *self, int mask)
 
 	pthread_mutex_lock(&ui->led_lock);
 	ui->overlay = mask < 0 ? -1 : mask & 7;
-	if (ui->overlay >= 0) {
+	if (ui->overlay >= 0)
 		result = apply_mask(ui, ui->overlay);
-	} else if (ui->last_view_valid) {
+	else if (ui->last_view_valid)
 		result = apply_mask(ui, view_mask(ui->last_view));
-	}
 	pthread_mutex_unlock(&ui->led_lock);
 
 	return result;
@@ -297,14 +279,12 @@ static int wait_button2(struct ui_io *self, int timeout_ms, bool *active)
 		return 0;
 	}
 	ready = gpiod_line_event_wait(ui->button2, &timeout);
-	if (ready < 0 && errno != EINTR) {
+	if (ready < 0 && errno != EINTR)
 		return -errno;
-	}
 	level =
 	    ready > 0 ? settle_and_read_level(ui, ui->button2) : gpiod_line_get_value(ui->button2);
-	if (level < 0) {
+	if (level < 0)
 		return -errno;
-	}
 	*active = (level != 0) == ui->button_active_high;
 
 	return 0;

@@ -24,9 +24,8 @@ int button2_controller_step(struct button2_controller *ctl, bool active, int64_t
 	enum button_gesture_event event;
 	int result = 0;
 
-	if (ctl->shutting_down) {
+	if (ctl->shutting_down)
 		return 0; /* вимикаємось: світлодіоди лишаються горіти, нових дій нема */
-	}
 
 	event = button_gesture_update(&ctl->gesture, active, now_ms);
 	switch (event) {
@@ -71,14 +70,12 @@ int button2_controller_run(struct button2_controller *ctl, const volatile sig_at
 		bool active = false;
 
 		result = ctl->io->wait_button2(ctl->io, BUTTON2_WAIT_MS, &active);
-		if (result < 0) {
+		if (result < 0)
 			break;
-		}
 		result = button2_controller_step(ctl, active, monotonic_ms());
 	}
-	if (!ctl->shutting_down) {
+	if (!ctl->shutting_down)
 		(void)ctl->io->set_overlay(ctl->io, NO_OVERLAY); /* лишати накладку не можна */
-	}
 
 	return result;
 }

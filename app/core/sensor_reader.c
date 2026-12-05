@@ -22,9 +22,8 @@ int sensor_reader_run(struct sensor *sensor, enum sample_source source, struct r
 {
 	size_t consecutive_errors = 0;
 
-	if (sensor == NULL || sensor->read == NULL || rb == NULL || stop == NULL || stats == NULL) {
+	if (sensor == NULL || sensor->read == NULL || rb == NULL || stop == NULL || stats == NULL)
 		return -EINVAL;
-	}
 	memset(stats, 0, sizeof(*stats));
 
 	while (!*stop) {
@@ -36,28 +35,24 @@ int sensor_reader_run(struct sensor *sensor, enum sample_source source, struct r
 			continue; /* сигнал перервав очікування: на початку циклу перечитаємо
 				     прапорець */
 		}
-		if (result == -ENODATA) {
+		if (result == -ENODATA)
 			return 0;
-		}
 		if (result < 0 && is_transient_error(result)) {
 			stats->errors++;
 			consecutive_errors++;
-			if (consecutive_errors >= SENSOR_READER_MAX_CONSECUTIVE_ERRORS) {
+			if (consecutive_errors >= SENSOR_READER_MAX_CONSECUTIVE_ERRORS)
 				return result;
-			}
 			pause_after_error();
 			continue;
 		}
-		if (result < 0) {
+		if (result < 0)
 			return result;
-		}
 		consecutive_errors = 0;
 
 		item = make_accel_sample(&accel, source);
 		stats->received++;
-		if (ring_buffer_push(rb, &item) != 0) {
+		if (ring_buffer_push(rb, &item) != 0)
 			stats->dropped++;
-		}
 	}
 
 	return 0;

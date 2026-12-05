@@ -22,14 +22,12 @@ static int wait_until_due(struct csv_player *player, const struct accel_sample *
 
 int csv_player_open(struct csv_player *player, const char *path, double speed)
 {
-	if (player == NULL || path == NULL || isnan(speed) || speed < 0) {
+	if (player == NULL || path == NULL || isnan(speed) || speed < 0)
 		return -EINVAL;
-	}
 
 	player->file = fopen(path, "r");
-	if (player->file == NULL) {
+	if (player->file == NULL)
 		return -errno;
-	}
 
 	player->base.read = read_accel;
 	player->base.close = close_accel;
@@ -49,16 +47,14 @@ static int read_accel(struct sensor *self, struct accel_sample *out)
 
 	if (!player->has_pending) {
 		result = read_next_line_sample(player, &player->pending);
-		if (result < 0) {
+		if (result < 0)
 			return result;
-		}
 		player->has_pending = true;
 	}
 
 	result = wait_until_due(player, &player->pending);
-	if (result < 0) {
+	if (result < 0)
 		return result; /* -EINTR: відлік лишається в pending до наступної спроби */
-	}
 
 	*out = player->pending;
 	player->has_pending = false;
@@ -84,9 +80,8 @@ static int read_next_line_sample(struct csv_player *player, struct accel_sample 
 
 		player->line_number++;
 		result = accel_csv_parse_line(line, out);
-		if (result == -ENODATA) {
+		if (result == -ENODATA)
 			continue; /* порожній рядок чи коментар */
-		}
 		return result;
 	}
 
@@ -103,9 +98,8 @@ static int wait_until_due(struct csv_player *player, const struct accel_sample *
 	int64_t due_ms;
 	int error;
 
-	if (player->speed == 0) {
+	if (player->speed == 0)
 		return 0;
-	}
 	if (!player->started) {
 		player->start_ms =
 		    monotonic_ms() - (int64_t)((double)sample->time_ms / player->speed);
@@ -117,9 +111,8 @@ static int wait_until_due(struct csv_player *player, const struct accel_sample *
 	due.tv_nsec = (due_ms % MSEC_PER_SEC) * NSEC_PER_MSEC;
 
 	error = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, NULL);
-	if (error == EINTR) {
+	if (error == EINTR)
 		return -EINTR;
-	}
 
 	return error == 0 ? 0 : -error;
 }

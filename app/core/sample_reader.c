@@ -48,20 +48,17 @@ int sample_reader_run(int source_fd, struct ring_buffer *rb, const volatile sig_
 	int epoll_fd;
 	int result = 0;
 
-	if (source_fd < 0 || rb == NULL || stop == NULL || stats == NULL) {
+	if (source_fd < 0 || rb == NULL || stop == NULL || stats == NULL)
 		return -EINVAL;
-	}
 	memset(stats, 0, sizeof(*stats));
 
 	epoll_fd = epoll_create1(EPOLL_CLOEXEC);
-	if (epoll_fd < 0) {
+	if (epoll_fd < 0)
 		return -errno;
-	}
 
 	result = register_source(epoll_fd, source_fd);
-	if (result < 0) {
+	if (result < 0)
 		goto cleanup;
-	}
 
 	while (!*stop) {
 		int ready = epoll_wait(epoll_fd, &event, 1, POLL_TIMEOUT_MS);
@@ -75,14 +72,12 @@ int sample_reader_run(int source_fd, struct ring_buffer *rb, const volatile sig_
 			result = -errno;
 			goto cleanup;
 		}
-		if (ready == 0) {
+		if (ready == 0)
 			continue;
-		}
 
 		result = read_available(source_fd, rb, &partial, stats);
-		if (result < 0) {
+		if (result < 0)
 			goto cleanup;
-		}
 		if (result == STEP_SOURCE_CLOSED) {
 			result = 0;
 			goto cleanup;
@@ -99,9 +94,8 @@ static int register_source(int epoll_fd, int source_fd)
 {
 	struct epoll_event event = {.events = EPOLLIN, .data.fd = source_fd};
 
-	if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, source_fd, &event) < 0) {
+	if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, source_fd, &event) < 0)
 		return -errno;
-	}
 
 	return 0;
 }
@@ -124,14 +118,12 @@ static int read_available(int source_fd, struct ring_buffer *rb, struct partial_
 
 	bytes_read = read(source_fd, chunk + partial->length, sizeof(chunk) - partial->length);
 	if (bytes_read < 0) {
-		if (errno == EINTR || errno == EAGAIN) {
+		if (errno == EINTR || errno == EAGAIN)
 			return STEP_MORE_DATA_EXPECTED;
-		}
 		return -errno;
 	}
-	if (bytes_read == 0) {
+	if (bytes_read == 0)
 		return STEP_SOURCE_CLOSED;
-	}
 
 	total = partial->length + (size_t)bytes_read;
 	whole_samples = total / SAMPLE_SIZE;
@@ -158,7 +150,6 @@ static void store_sample(struct ring_buffer *rb, int32_t value, struct sample_re
 	    .source = SAMPLE_SOURCE_SIM, .time_ms = monotonic_ms(), .value = value};
 
 	stats->received++;
-	if (ring_buffer_push(rb, &item) != 0) {
+	if (ring_buffer_push(rb, &item) != 0)
 		stats->dropped++;
-	}
 }

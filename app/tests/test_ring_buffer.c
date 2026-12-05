@@ -90,15 +90,13 @@ static void test_push_ten_pop_ten_keeps_order(void)
 	int32_t number;
 
 	CHECK(ring_buffer_init(&rb, storage, TEN_ITEMS) == 0);
-	for (number = 0; number < TEN_ITEMS; number++) {
+	for (number = 0; number < TEN_ITEMS; number++)
 		CHECK(push_value(&rb, number * 10) == 0);
-	}
 	CHECK(ring_buffer_is_full(&rb));
 	CHECK(ring_buffer_count(&rb) == TEN_ITEMS);
 
-	for (number = 0; number < TEN_ITEMS; number++) {
+	for (number = 0; number < TEN_ITEMS; number++)
 		check_pop_equals(&rb, number * 10);
-	}
 	CHECK(ring_buffer_is_empty(&rb));
 	ring_buffer_destroy(&rb);
 }
@@ -201,9 +199,8 @@ static void *read_numbers(void *argument)
 			sched_yield();
 			result = ring_buffer_pop(report->rb, &item);
 		}
-		if (result != 0 || item.value != expected) {
+		if (result != 0 || item.value != expected)
 			report->order_ok = false;
-		}
 		report->sum += item.value;
 	}
 
@@ -237,9 +234,8 @@ static void test_two_threads_keep_order_and_sum(void)
 {
 	int round;
 
-	for (round = 0; round < ROUNDS; round++) {
+	for (round = 0; round < ROUNDS; round++)
 		run_two_thread_round();
-	}
 }
 
 int main(void)

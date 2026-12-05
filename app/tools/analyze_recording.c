@@ -138,22 +138,19 @@ static int parse_arguments(int argc, char **argv, struct settings *settings)
 		default:
 			break;
 		}
-		if (error < 0) {
+		if (error < 0)
 			return -EINVAL;
-		}
 	}
 
 	if (!release_given && settings->release_g > settings->threshold_g) {
 		settings->release_g =
 		    settings->threshold_g; /* -t нижче порога виходу за замовчуванням */
 	}
-	if (optind >= argc || argc - optind > 2) {
+	if (optind >= argc || argc - optind > 2)
 		return -EINVAL;
-	}
 	settings->accel_path = argv[optind];
-	if (argc - optind == 2) {
+	if (argc - optind == 2)
 		settings->gps_path = argv[optind + 1];
-	}
 
 	return 0;
 }
@@ -166,9 +163,8 @@ static int parse_size_option(const char *text, size_t *value)
 
 	errno = 0;
 	parsed = strtol(text, &end, 10);
-	if (errno != 0 || end == text || *end != '\0' || parsed <= 0) {
+	if (errno != 0 || end == text || *end != '\0' || parsed <= 0)
 		return -EINVAL;
-	}
 
 	*value = (size_t)parsed;
 	return 0;
@@ -181,9 +177,8 @@ static int parse_double_option(const char *text, double *value)
 
 	errno = 0;
 	parsed = strtod(text, &end);
-	if (errno != 0 || end == text || *end != '\0' || !(parsed >= 0.0)) {
+	if (errno != 0 || end == text || *end != '\0' || !(parsed >= 0.0))
 		return -EINVAL;
-	}
 
 	*value = parsed;
 	return 0;
@@ -200,13 +195,11 @@ static int analyze_accel(FILE *file, const struct settings *settings)
 
 	error =
 	    motion_report_init(&report, settings->window, settings->threshold_g, settings->confirm);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 	error = motion_report_set_release(&report, settings->release_g);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	printf("# window=%zu threshold_g=%.3f release_g=%.3f confirm=%zu\n", settings->window,
 	       settings->threshold_g, settings->release_g, settings->confirm);
@@ -219,9 +212,8 @@ static int analyze_accel(FILE *file, const struct settings *settings)
 
 	while (fgets(line, sizeof(line), file) != NULL) {
 		error = accel_csv_parse_line(line, &sample);
-		if (error == -ENODATA) {
+		if (error == -ENODATA)
 			continue;
-		}
 		if (error < 0) {
 			totals.rejected_lines++;
 			continue;
@@ -234,12 +226,10 @@ static int analyze_accel(FILE *file, const struct settings *settings)
 		}
 		totals.samples++;
 
-		if (update.row_ready) {
+		if (update.row_ready)
 			print_row(&update.row);
-		}
-		if (update.event == MOTION_EVENT_NONE) {
+		if (update.event == MOTION_EVENT_NONE)
 			continue;
-		}
 		if (event_count == MAX_EVENTS) {
 			events_dropped++;
 			continue;
@@ -250,17 +240,14 @@ static int analyze_accel(FILE *file, const struct settings *settings)
 	}
 
 	error = motion_report_finish(&report, &update);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
-	if (update.row_ready) {
+	if (update.row_ready)
 		print_row(&update.row);
-	}
 
 	printf("events:\n");
-	for (size_t i = 0; i < event_count; i++) {
+	for (size_t i = 0; i < event_count; i++)
 		print_event(events[i].event, events[i].time_ms);
-	}
 	if (events_dropped > 0) {
 		printf("  (ще %zu подій не показано: надто часті зміни, збільш -c)\n",
 		       events_dropped);
@@ -320,9 +307,8 @@ static int analyze_gps(FILE *file)
 			rmc++;
 		} else if (parsed == -ENOMSG) {
 			parsed = nmea_parse_gga(line, &fix);
-			if (parsed == 0) {
+			if (parsed == 0)
 				gga++;
-			}
 		}
 		if (parsed == -ENOMSG) {
 			other++;
@@ -346,9 +332,8 @@ static int analyze_gps(FILE *file)
 	printf("gps: %zu lines: %zu RMC, %zu GGA, %zu other, %zu bad checksum, %zu malformed\n",
 	       lines, rmc, gga, other, bad_checksum, malformed);
 	printf("gps: %zu fixes with position, %zu without\n", valid_fixes, no_fix);
-	if (has_position) {
+	if (has_position)
 		printf("gps: last position %.5f, %.5f\n", latitude, longitude);
-	}
 
 	return 0;
 }

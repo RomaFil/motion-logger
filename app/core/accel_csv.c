@@ -30,45 +30,36 @@ int accel_csv_parse_line(const char *line, struct accel_sample *sample)
 	size_t length;
 	int error;
 
-	if (line == NULL || sample == NULL) {
+	if (line == NULL || sample == NULL)
 		return -EINVAL;
-	}
-	if (is_comment_or_blank(line)) {
+	if (is_comment_or_blank(line))
 		return -ENODATA;
-	}
 
 	length = strlen(line);
-	if (length >= sizeof(buffer)) {
+	if (length >= sizeof(buffer))
 		return -EINVAL;
-	}
 	memcpy(buffer, line, length + 1);
 
 	/* Кінець рядка не належить даним. */
-	while (length > 0 && (buffer[length - 1] == '\n' || buffer[length - 1] == '\r')) {
+	while (length > 0 && (buffer[length - 1] == '\n' || buffer[length - 1] == '\r'))
 		buffer[--length] = '\0';
-	}
 
 	error = split_fields(buffer, fields);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	error = parse_time(fields[0], &result.time_ms);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 	error = parse_signed_decimal(fields[1], &result.x_g);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 	error = parse_signed_decimal(fields[2], &result.y_g);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 	error = parse_signed_decimal(fields[3], &result.z_g);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	*sample = result;
 	return 0;
@@ -88,9 +79,8 @@ static int split_fields(char *text, char *fields[FIELD_COUNT])
 
 	fields[count++] = text;
 	while ((comma = strchr(fields[count - 1], ',')) != NULL) {
-		if (count == FIELD_COUNT) {
+		if (count == FIELD_COUNT)
 			return -EINVAL;
-		}
 		*comma = '\0';
 		fields[count++] = comma + 1;
 	}
@@ -107,13 +97,11 @@ static int parse_time(const char *text, int64_t *time_ms)
 	while (is_digit(text[length])) {
 		value = value * 10 + (text[length] - '0');
 		length++;
-		if (length > MAX_TIME_DIGITS) {
+		if (length > MAX_TIME_DIGITS)
 			return -EINVAL;
-		}
 	}
-	if (length == 0 || text[length] != '\0') {
+	if (length == 0 || text[length] != '\0')
 		return -EINVAL;
-	}
 
 	*time_ms = value;
 	return 0;
@@ -125,27 +113,21 @@ static int parse_signed_decimal(const char *text, double *number)
 {
 	size_t i = 0;
 
-	if (text[i] == '-') {
+	if (text[i] == '-')
 		i++;
-	}
-	if (!is_digit(text[i])) {
+	if (!is_digit(text[i]))
 		return -EINVAL;
-	}
-	while (is_digit(text[i])) {
+	while (is_digit(text[i]))
 		i++;
-	}
 	if (text[i] == '.') {
 		i++;
-		if (!is_digit(text[i])) {
+		if (!is_digit(text[i]))
 			return -EINVAL;
-		}
-		while (is_digit(text[i])) {
+		while (is_digit(text[i]))
 			i++;
-		}
 	}
-	if (text[i] != '\0') {
+	if (text[i] != '\0')
 		return -EINVAL;
-	}
 
 	*number = strtod(text, NULL);
 	return 0;

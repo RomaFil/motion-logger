@@ -43,16 +43,14 @@ static int fake_read(struct sensor *self, struct accel_sample *out)
 	struct fake_sensor *fake = (struct fake_sensor *)self;
 
 	fake->read_calls++;
-	if (fake->interrupt_first && fake->read_calls == 1) {
+	if (fake->interrupt_first && fake->read_calls == 1)
 		return -EINTR;
-	}
 	if (fake->next == fake->fail_at && fake->fail_count > 0) {
 		fake->fail_count--;
 		return fake->fail_code;
 	}
-	if (fake->next >= SAMPLE_COUNT) {
+	if (fake->next >= SAMPLE_COUNT)
 		return -ENODATA;
-	}
 	*out = fake->samples[fake->next++];
 
 	return 0;

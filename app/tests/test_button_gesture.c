@@ -152,9 +152,8 @@ int main(void)
 	test_release_without_press_and_repeated_levels_are_silent();
 	test_clock_going_backwards_never_triggers_anything();
 
-	if (failures == 0) {
+	if (failures == 0)
 		printf("test_button_gesture: all checks passed\n");
-	}
 
 	return failures == 0 ? 0 : 1;
 }

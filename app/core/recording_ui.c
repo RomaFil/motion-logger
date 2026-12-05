@@ -20,9 +20,8 @@ bool recording_ui_press(struct recording_ui *ui, int64_t now_ms)
 
 		/* Від'ємне значення: годинник пішов назад, таке натискання не можна вважати новим.
 		 */
-		if (since_last_ms < RECORDING_UI_DEBOUNCE_MS) {
+		if (since_last_ms < RECORDING_UI_DEBOUNCE_MS)
 			return false;
-		}
 	}
 
 	ui->press_seen = true;
@@ -40,19 +39,16 @@ bool recording_ui_press(struct recording_ui *ui, int64_t now_ms)
 void recording_ui_set_moving(struct recording_ui *ui, bool moving)
 {
 	ui->moving = moving;
-	if (moving) {
+	if (moving)
 		ui->motion_seen = true;
-	}
 }
 
 enum ui_view recording_ui_view(const struct recording_ui *ui)
 {
-	if (!ui->recording) {
+	if (!ui->recording)
 		return UI_VIEW_PAUSED;
-	}
-	if (ui->moving) {
+	if (ui->moving)
 		return UI_VIEW_MOVING;
-	}
 
 	return ui->motion_seen ? UI_VIEW_AFTER : UI_VIEW_BEFORE;
 }

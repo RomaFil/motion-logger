@@ -20,20 +20,17 @@ int ui_controller_step(struct ui_controller *ctl, bool pressed, int64_t now_ms)
 	enum ui_view view;
 	int result;
 
-	if (pressed && recording_ui_press(&ctl->ui, now_ms)) {
+	if (pressed && recording_ui_press(&ctl->ui, now_ms))
 		ctl->hooks.set_recording(ctl->hooks.context, ctl->ui.recording);
-	}
 	recording_ui_set_moving(&ctl->ui, ctl->hooks.is_moving(ctl->hooks.context));
 
 	view = recording_ui_view(&ctl->ui);
-	if (ctl->shown_valid && view == ctl->shown) {
+	if (ctl->shown_valid && view == ctl->shown)
 		return 0;
-	}
 
 	result = ctl->io->show(ctl->io, view);
-	if (result < 0) {
+	if (result < 0)
 		return result;
-	}
 	ctl->shown = view;
 	ctl->shown_valid = true;
 

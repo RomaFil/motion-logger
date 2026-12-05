@@ -86,9 +86,8 @@ static long parse_count(const char *text)
 
 	errno = 0;
 	value = strtol(text, &end, 10);
-	if (errno != 0 || end == text || *end != '\0' || value < 0) {
+	if (errno != 0 || end == text || *end != '\0' || value < 0)
 		return -1;
-	}
 
 	return value;
 }

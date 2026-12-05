@@ -57,35 +57,30 @@ int gps_reader_run(int source_fd, struct ring_buffer *rb, const volatile sig_ato
 	int epoll_fd;
 	int result = 0;
 
-	if (source_fd < 0 || rb == NULL || stop == NULL || stats == NULL) {
+	if (source_fd < 0 || rb == NULL || stop == NULL || stats == NULL)
 		return -EINVAL;
-	}
 	memset(stats, 0, sizeof(*stats));
 	state.zero_read_is_eof = !isatty(source_fd);
 
 	epoll_fd = epoll_create1(EPOLL_CLOEXEC);
-	if (epoll_fd < 0) {
+	if (epoll_fd < 0)
 		return -errno;
-	}
 
 	result = register_source(epoll_fd, source_fd);
-	if (result < 0) {
+	if (result < 0)
 		goto cleanup;
-	}
 
 	while (!*stop) {
 		int ready = epoll_wait(epoll_fd, &event, 1, POLL_TIMEOUT_MS);
 
 		if (ready < 0) {
-			if (errno == EINTR) {
+			if (errno == EINTR)
 				continue;
-			}
 			result = -errno;
 			goto cleanup;
 		}
-		if (ready == 0) {
+		if (ready == 0)
 			continue;
-		}
 
 		result = read_available(source_fd, rb, &state, stats);
 		if (result != 0) {
@@ -103,9 +98,8 @@ static int register_source(int epoll_fd, int source_fd)
 {
 	struct epoll_event event = {.events = EPOLLIN, .data.fd = source_fd};
 
-	if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, source_fd, &event) < 0) {
+	if (epoll_ctl(epoll_fd, EPOLL_CTL_ADD, source_fd, &event) < 0)
 		return -errno;
-	}
 
 	return 0;
 }
@@ -119,18 +113,15 @@ static int read_available(int source_fd, struct ring_buffer *rb, struct reader_s
 	ssize_t i;
 
 	if (bytes_read < 0) {
-		if (errno == EINTR || errno == EAGAIN) {
+		if (errno == EINTR || errno == EAGAIN)
 			return 0;
-		}
 		return -errno;
 	}
-	if (bytes_read == 0) {
+	if (bytes_read == 0)
 		return state->zero_read_is_eof ? 1 : 0;
-	}
 
-	for (i = 0; i < bytes_read; i++) {
+	for (i = 0; i < bytes_read; i++)
 		feed_byte(chunk[i], rb, state, stats);
-	}
 
 	return 0;
 }
@@ -140,15 +131,13 @@ static void feed_byte(char byte, struct ring_buffer *rb, struct reader_state *st
 {
 	struct line_assembler *line = &state->line;
 
-	if (byte == '\r') {
+	if (byte == '\r')
 		return;
-	}
 	if (byte != '\n') {
-		if (line->length + 1 < sizeof(line->text)) {
+		if (line->length + 1 < sizeof(line->text))
 			line->text[line->length++] = byte;
-		} else {
+		else
 			line->overflow = true;
-		}
 		return;
 	}
 
@@ -186,16 +175,14 @@ static void handle_line(const char *line, struct ring_buffer *rb, struct reader_
 			state->has_gga = true;
 			return;
 		}
-		if (result == -ENOMSG) {
+		if (result == -ENOMSG)
 			return; /* інший тип рядка (GSV, TXT…): нам не потрібен */
-		}
 	}
 
-	if (result == -EBADMSG) {
+	if (result == -EBADMSG)
 		stats->bad_checksum++;
-	} else {
+	else
 		stats->malformed++;
-	}
 }
 
 static void store_gps_sample(const struct nmea_fix *fix, const struct reader_state *state,
@@ -228,7 +215,6 @@ static void store_gps_sample(const struct nmea_fix *fix, const struct reader_sta
 	}
 
 	stats->samples++;
-	if (ring_buffer_push(rb, &item) != 0) {
+	if (ring_buffer_push(rb, &item) != 0)
 		stats->dropped++;
-	}
 }

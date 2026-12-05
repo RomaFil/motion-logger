@@ -56,9 +56,8 @@ static struct accel_sample make_sample(int64_t time_ms)
 	struct accel_sample sample = {.time_ms = time_ms, .x_g = 0.0, .y_g = 0.0, .z_g = 1.0};
 	double seconds = (double)time_ms / 1000.0;
 
-	if (seconds >= STILL_SECONDS && seconds < STILL_SECONDS + WALK_SECONDS) {
+	if (seconds >= STILL_SECONDS && seconds < STILL_SECONDS + WALK_SECONDS)
 		sample.z_g = 1.0 + 0.4 * sin(2.0 * PI * 2.0 * seconds);
-	}
 
 	return sample;
 }
@@ -66,9 +65,8 @@ static struct accel_sample make_sample(int64_t time_ms)
 static void remember(struct run_result *result, const struct motion_report_update *update,
 		     int64_t time_ms)
 {
-	if (update->row_ready && result->row_count < MAX_ROWS) {
+	if (update->row_ready && result->row_count < MAX_ROWS)
 		result->rows[result->row_count++] = update->row;
-	}
 	if (update->event != MOTION_EVENT_NONE && result->event_count < MAX_EVENTS) {
 		result->events[result->event_count].event = update->event;
 		result->events[result->event_count].time_ms = time_ms;

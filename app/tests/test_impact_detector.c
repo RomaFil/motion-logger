@@ -32,9 +32,8 @@ static int feed(struct impact_detector *detector, int64_t *time_ms, int count, d
 						 &event) == 0);
 		if (event.kind == kind) {
 			events++;
-			if (last != NULL) {
+			if (last != NULL)
 				*last = event;
-			}
 		} else {
 			CHECK(event.kind == IMPACT_EVENT_NONE);
 		}

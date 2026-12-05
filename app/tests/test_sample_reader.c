@@ -43,12 +43,10 @@ static void *write_and_close(void *argument)
 	while (offset < job->length) {
 		size_t piece = job->length - offset;
 
-		if (piece > job->step) {
+		if (piece > job->step)
 			piece = job->step;
-		}
-		if (write(job->fd, job->data + offset, piece) < 0) {
+		if (write(job->fd, job->data + offset, piece) < 0)
 			break;
-		}
 		offset += piece;
 	}
 	close(job->fd);
@@ -71,9 +69,8 @@ static int run_reader_against_writer(struct ring_buffer *rb, size_t num_samples,
 	int result;
 	size_t i;
 
-	for (i = 0; i < num_samples; i++) {
+	for (i = 0; i < num_samples; i++)
 		values[i] = (int32_t)i;
-	}
 	CHECK(pipe(pipe_fds) == 0);
 
 	job.fd = pipe_fds[1];

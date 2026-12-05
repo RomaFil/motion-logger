@@ -18,21 +18,18 @@ int uart_port_open(const char *path, unsigned int baud)
 	int error;
 	int fd;
 
-	if (path == NULL || speed == B0) {
+	if (path == NULL || speed == B0)
 		return -EINVAL;
-	}
 
 	/* O_NOCTTY: порт не стає керівним терміналом процесу; O_NONBLOCK: читач чекає через epoll.
 	 */
 	fd = open(path, O_RDONLY | O_NOCTTY | O_NONBLOCK | O_CLOEXEC);
-	if (fd < 0) {
+	if (fd < 0)
 		return -errno;
-	}
 
 	if (tcgetattr(fd, &tio) < 0) {
-		if (errno == ENOTTY) {
+		if (errno == ENOTTY)
 			return fd; /* не термінал (FIFO чи файл): налаштовувати нічого */
-		}
 		goto fail;
 	}
 

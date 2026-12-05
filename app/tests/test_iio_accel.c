@@ -75,9 +75,8 @@ static void remove_device(const char *dir)
 	    "in_temp_scale",	"in_temp_offset"};
 	size_t i;
 
-	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+	for (i = 0; i < sizeof(names) / sizeof(names[0]); i++)
 		remove_file(dir, names[i]);
-	}
 	rmdir(dir);
 }
 
@@ -236,9 +235,8 @@ static void test_samples_follow_the_requested_rate(void)
 
 	for (i = 0; i < SAMPLES_FOR_TIMING; i++) {
 		CHECK(dev.base.read(&dev.base, &sample) == 0);
-		if (i == 0) {
+		if (i == 0)
 			first_ms = sample.time_ms;
-		}
 		CHECK(sample.time_ms > previous_ms);
 		previous_ms = sample.time_ms;
 	}

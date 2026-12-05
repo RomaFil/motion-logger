@@ -37,13 +37,11 @@ static int fake_wait_press(struct ui_io *self, int timeout_ms)
 	int answer = 0;
 
 	(void)timeout_ms;
-	if (io->waits < io->script_length) {
+	if (io->waits < io->script_length)
 		answer = io->script[io->waits];
-	}
 	io->waits++;
-	if (io->waits >= io->script_length) {
+	if (io->waits >= io->script_length)
 		*io->stop = 1; /* сценарій закінчився: просимо контролер зупинитись */
-	}
 
 	return answer;
 }
@@ -52,12 +50,10 @@ static int fake_show(struct ui_io *self, enum ui_view view)
 {
 	struct fake_io *io = (struct fake_io *)self;
 
-	if (io->show_error != 0) {
+	if (io->show_error != 0)
 		return io->show_error;
-	}
-	if (io->view_count < MAX_VIEWS) {
+	if (io->view_count < MAX_VIEWS)
 		io->views[io->view_count] = view;
-	}
 	io->view_count++;
 
 	return 0;

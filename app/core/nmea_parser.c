@@ -97,58 +97,48 @@ int nmea_parse_rmc(const char *sentence, struct nmea_fix *fix)
 	struct nmea_fix result = {0};
 	int error;
 
-	if (fix == NULL) {
+	if (fix == NULL)
 		return -EINVAL;
-	}
 	error = split_sentence(sentence, "RMC", &fields);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
-	if (fields.count < RMC_MIN_FIELDS) {
+	if (fields.count < RMC_MIN_FIELDS)
 		return -EINVAL;
-	}
 
 	error = parse_time(fields.items[RMC_TIME], &result);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	/* Статус: A дійсні дані, V недійсні. Порожній статус вважаємо недійсним. */
-	if (strcmp(fields.items[RMC_STATUS], "A") == 0) {
+	if (strcmp(fields.items[RMC_STATUS], "A") == 0)
 		result.valid = true;
-	} else if (strcmp(fields.items[RMC_STATUS], "V") != 0 &&
-		   fields.items[RMC_STATUS][0] != '\0') {
+	else if (strcmp(fields.items[RMC_STATUS], "V") != 0 && fields.items[RMC_STATUS][0] != '\0')
 		return -EINVAL;
-	}
 
 	error = parse_position(fields.items[RMC_LATITUDE], fields.items[RMC_LATITUDE_HEMISPHERE],
 			       fields.items[RMC_LONGITUDE], fields.items[RMC_LONGITUDE_HEMISPHERE],
 			       &result);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	if (fields.items[RMC_SPEED][0] != '\0') {
 		error = parse_decimal(fields.items[RMC_SPEED], &result.speed_knots);
-		if (error < 0) {
+		if (error < 0)
 			return error;
-		}
 		result.has_speed = true;
 	}
 
 	/* Курс і дата йдуть за швидкістю; у коротких рядках їх може не бути взагалі. */
 	if (fields.count > RMC_COURSE && fields.items[RMC_COURSE][0] != '\0') {
 		error = parse_decimal(fields.items[RMC_COURSE], &result.course_degrees);
-		if (error < 0 || result.course_degrees > MAX_COURSE_DEGREES) {
+		if (error < 0 || result.course_degrees > MAX_COURSE_DEGREES)
 			return -EINVAL;
-		}
 		result.has_course = true;
 	}
 	if (fields.count > RMC_DATE) {
 		error = parse_date(fields.items[RMC_DATE], &result);
-		if (error < 0) {
+		if (error < 0)
 			return error;
-		}
 	}
 
 	*fix = result;
@@ -162,44 +152,37 @@ int nmea_parse_gga(const char *sentence, struct nmea_fix *fix)
 	unsigned int number;
 	int error;
 
-	if (fix == NULL) {
+	if (fix == NULL)
 		return -EINVAL;
-	}
 	error = split_sentence(sentence, "GGA", &fields);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
-	if (fields.count < GGA_MIN_FIELDS) {
+	if (fields.count < GGA_MIN_FIELDS)
 		return -EINVAL;
-	}
 
 	error = parse_time(fields.items[GGA_TIME], &result);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	error = parse_position(fields.items[GGA_LATITUDE], fields.items[GGA_LATITUDE_HEMISPHERE],
 			       fields.items[GGA_LONGITUDE], fields.items[GGA_LONGITUDE_HEMISPHERE],
 			       &result);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	/* Якість фіксації: 0 це "фіксації нема", більше нуля це є. Порожня вважається нулем. */
 	if (fields.items[GGA_QUALITY][0] != '\0') {
 		error = parse_small_integer(fields.items[GGA_QUALITY], MAX_QUALITY_DIGITS, &number);
-		if (error < 0) {
+		if (error < 0)
 			return error;
-		}
 		result.valid = number > 0;
 	}
 
 	if (fields.items[GGA_SATELLITES][0] != '\0') {
 		error = parse_small_integer(fields.items[GGA_SATELLITES], MAX_SATELLITE_DIGITS,
 					    &number);
-		if (error < 0) {
+		if (error < 0)
 			return error;
-		}
 		result.satellites = (uint8_t)number;
 		result.has_satellites = true;
 	}
@@ -207,16 +190,14 @@ int nmea_parse_gga(const char *sentence, struct nmea_fix *fix)
 	/* HDOP і висота йдуть за кількістю супутників; висота може бути від'ємною. */
 	if (fields.count > GGA_HDOP && fields.items[GGA_HDOP][0] != '\0') {
 		error = parse_decimal(fields.items[GGA_HDOP], &result.hdop);
-		if (error < 0) {
+		if (error < 0)
 			return error;
-		}
 		result.has_hdop = true;
 	}
 	if (fields.count > GGA_ALTITUDE && fields.items[GGA_ALTITUDE][0] != '\0') {
 		error = parse_signed_decimal(fields.items[GGA_ALTITUDE], &result.altitude_m);
-		if (error < 0) {
+		if (error < 0)
 			return error;
-		}
 		result.has_altitude = true;
 	}
 
@@ -235,9 +216,8 @@ static int split_sentence(const char *sentence, const char *type, struct sentenc
 	char *cursor;
 	int error = nmea_verify_checksum(sentence);
 
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	star = strchr(sentence, '*');
 	length = (size_t)(star - sentence - 1);
@@ -249,15 +229,13 @@ static int split_sentence(const char *sentence, const char *type, struct sentenc
 	for (;;) {
 		char *comma;
 
-		if (fields->count == MAX_FIELDS) {
+		if (fields->count == MAX_FIELDS)
 			return -EINVAL;
-		}
 		fields->items[fields->count++] = cursor;
 
 		comma = strchr(cursor, ',');
-		if (comma == NULL) {
+		if (comma == NULL)
 			break;
-		}
 		*comma = '\0';
 		cursor = comma + 1;
 	}
@@ -279,33 +257,26 @@ static int parse_time(const char *field, struct nmea_fix *fix)
 	unsigned int second;
 	size_t i;
 
-	if (field[0] == '\0') {
+	if (field[0] == '\0')
 		return 0;
-	}
 
-	for (i = 0; i < 6; i++) {
-		if (!is_digit(field[i])) {
+	for (i = 0; i < 6; i++)
+		if (!is_digit(field[i]))
 			return -EINVAL;
-		}
-	}
 	if (field[6] != '\0') {
 		/* Після шести цифр може йти лише частка секунди: крапка й принаймні одна цифра. */
-		if (field[6] != '.' || !is_digit(field[7])) {
+		if (field[6] != '.' || !is_digit(field[7]))
 			return -EINVAL;
-		}
-		for (i = 7; field[i] != '\0'; i++) {
-			if (!is_digit(field[i])) {
+		for (i = 7; field[i] != '\0'; i++)
+			if (!is_digit(field[i]))
 				return -EINVAL;
-			}
-		}
 	}
 
 	hour = two_digits(field);
 	minute = two_digits(field + 2);
 	second = two_digits(field + 4);
-	if (hour >= HOURS_PER_DAY || minute >= MINUTES_PER_HOUR || second > MAX_SECOND_VALUE) {
+	if (hour >= HOURS_PER_DAY || minute >= MINUTES_PER_HOUR || second > MAX_SECOND_VALUE)
 		return -EINVAL;
-	}
 
 	fix->has_time = true;
 	fix->seconds_of_day = hour * SECONDS_PER_HOUR + minute * SECONDS_PER_MINUTE + second;
@@ -331,14 +302,12 @@ static int parse_position(const char *latitude, const char *latitude_hemisphere,
 
 	error = parse_coordinate(latitude, latitude_hemisphere, 'N', 'S', MAX_LATITUDE_DEGREES,
 				 &fix->latitude_degrees);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 	error = parse_coordinate(longitude, longitude_hemisphere, 'E', 'W', MAX_LONGITUDE_DEGREES,
 				 &fix->longitude_degrees);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	fix->has_position = true;
 	return 0;
@@ -356,31 +325,25 @@ static int parse_coordinate(const char *value, const char *hemisphere, char posi
 	double minutes;
 	int error;
 
-	if (value[0] == '\0' || hemisphere[0] == '\0' || hemisphere[1] != '\0') {
+	if (value[0] == '\0' || hemisphere[0] == '\0' || hemisphere[1] != '\0')
 		return -EINVAL;
-	}
-	if (hemisphere[0] != positive && hemisphere[0] != negative) {
+	if (hemisphere[0] != positive && hemisphere[0] != negative)
 		return -EINVAL;
-	}
 
 	error = parse_decimal(value, &number);
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
 
 	whole_degrees = (double)(long)(number / DEGREES_DIVISOR);
 	minutes = number - whole_degrees * DEGREES_DIVISOR;
-	if (minutes >= MINUTES_PER_DEGREE) {
+	if (minutes >= MINUTES_PER_DEGREE)
 		return -EINVAL;
-	}
 
 	*degrees = whole_degrees + minutes / MINUTES_PER_DEGREE;
-	if (*degrees > max_degrees) {
+	if (*degrees > max_degrees)
 		return -EINVAL;
-	}
-	if (hemisphere[0] == negative) {
+	if (hemisphere[0] == negative)
 		*degrees = -*degrees;
-	}
 
 	return 0;
 }
@@ -390,24 +353,19 @@ static int parse_decimal(const char *text, double *number)
 {
 	size_t i = 0;
 
-	if (!is_digit(text[0])) {
+	if (!is_digit(text[0]))
 		return -EINVAL;
-	}
-	while (is_digit(text[i])) {
+	while (is_digit(text[i]))
 		i++;
-	}
 	if (text[i] == '.') {
 		i++;
-		if (!is_digit(text[i])) {
+		if (!is_digit(text[i]))
 			return -EINVAL;
-		}
-		while (is_digit(text[i])) {
+		while (is_digit(text[i]))
 			i++;
-		}
 	}
-	if (text[i] != '\0') {
+	if (text[i] != '\0')
 		return -EINVAL;
-	}
 
 	*number = strtod(text, NULL);
 	return 0;
@@ -419,12 +377,10 @@ static int parse_signed_decimal(const char *text, double *number)
 	bool negative = text[0] == '-';
 	int error = parse_decimal(negative ? text + 1 : text, number);
 
-	if (error < 0) {
+	if (error < 0)
 		return error;
-	}
-	if (negative) {
+	if (negative)
 		*number = -*number;
-	}
 
 	return 0;
 }
@@ -439,23 +395,18 @@ static int parse_date(const char *field, struct nmea_fix *fix)
 	unsigned int month;
 	size_t i;
 
-	if (field[0] == '\0') {
+	if (field[0] == '\0')
 		return 0;
-	}
-	for (i = 0; i < DATE_LENGTH; i++) {
-		if (!is_digit(field[i])) {
+	for (i = 0; i < DATE_LENGTH; i++)
+		if (!is_digit(field[i]))
 			return -EINVAL;
-		}
-	}
-	if (field[DATE_LENGTH] != '\0') {
+	if (field[DATE_LENGTH] != '\0')
 		return -EINVAL;
-	}
 
 	day = two_digits(field);
 	month = two_digits(field + 2);
-	if (day < 1 || day > MAX_DAY || month < 1 || month > MONTHS_PER_YEAR) {
+	if (day < 1 || day > MAX_DAY || month < 1 || month > MONTHS_PER_YEAR)
 		return -EINVAL;
-	}
 
 	fix->has_date = true;
 	fix->day = (uint8_t)day;
@@ -474,13 +425,11 @@ static int parse_small_integer(const char *text, size_t max_digits, unsigned int
 	while (is_digit(text[length])) {
 		value = value * 10 + (unsigned int)(text[length] - '0');
 		length++;
-		if (length > max_digits) {
+		if (length > max_digits)
 			return -EINVAL;
-		}
 	}
-	if (length == 0 || text[length] != '\0') {
+	if (length == 0 || text[length] != '\0')
 		return -EINVAL;
-	}
 
 	*number = value;
 	return 0;

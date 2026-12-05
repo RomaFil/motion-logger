@@ -71,13 +71,11 @@ static int open_family(struct iio_accel *dev, const char *device_dir, unsigned i
 	int axis;
 	int result;
 
-	if (dev == NULL || device_dir == NULL || rate_hz < 1 || rate_hz > MAX_RATE_HZ) {
+	if (dev == NULL || device_dir == NULL || rate_hz < 1 || rate_hz > MAX_RATE_HZ)
 		return -EINVAL;
-	}
 
-	for (axis = 0; axis < AXES; axis++) {
+	for (axis = 0; axis < AXES; axis++)
 		dev->raw_fd[axis] = -1;
-	}
 	dev->temp_fd = -1;
 
 	for (axis = 0; axis < AXES; axis++) {
@@ -85,9 +83,8 @@ static int open_family(struct iio_accel *dev, const char *device_dir, unsigned i
 
 		snprintf(name, sizeof(name), "in_%s_%s_raw", family, AXIS_NAMES[axis]);
 		result = build_path(path, device_dir, name);
-		if (result < 0) {
+		if (result < 0)
 			goto fail;
-		}
 		dev->raw_fd[axis] = open(path, O_RDONLY | O_CLOEXEC);
 		if (dev->raw_fd[axis] < 0) {
 			result = -errno;
@@ -95,16 +92,14 @@ static int open_family(struct iio_accel *dev, const char *device_dir, unsigned i
 		}
 
 		result = read_scale(device_dir, family, axis, &scale);
-		if (result < 0) {
+		if (result < 0)
 			goto fail;
-		}
 		dev->unit_per_count[axis] = scale * multiplier;
 	}
 	if (with_temperature) {
 		result = open_temperature(dev, device_dir);
-		if (result < 0) {
+		if (result < 0)
 			goto fail;
-		}
 	}
 
 	dev->base.read = read_accel;
@@ -126,39 +121,33 @@ int iio_accel_find(const char *devices_dir, const char *name, char *out, size_t 
 	int found = 0;
 	int result = 0;
 
-	if (devices_dir == NULL || name == NULL || name[0] == '\0' || out == NULL || size == 0) {
+	if (devices_dir == NULL || name == NULL || name[0] == '\0' || out == NULL || size == 0)
 		return -EINVAL;
-	}
 	dir = opendir(devices_dir);
-	if (dir == NULL) {
+	if (dir == NULL)
 		return -errno;
-	}
 
 	while ((entry = readdir(dir)) != NULL) {
 		char device_name[NAME_TEXT_SIZE];
 		int length;
 
-		if (strncmp(entry->d_name, DEVICE_PREFIX, strlen(DEVICE_PREFIX)) != 0) {
+		if (strncmp(entry->d_name, DEVICE_PREFIX, strlen(DEVICE_PREFIX)) != 0)
 			continue;
-		}
 		if (read_name(devices_dir, entry->d_name, device_name, sizeof(device_name)) < 0 ||
 		    strcmp(device_name, name) != 0) {
 			continue;
 		}
 		found++;
 		length = snprintf(out, size, "%s/%s", devices_dir, entry->d_name);
-		if (length < 0 || (size_t)length >= size) {
+		if (length < 0 || (size_t)length >= size)
 			result = -ENAMETOOLONG;
-		}
 	}
 	closedir(dir);
 
-	if (found == 0) {
+	if (found == 0)
 		return -ENODEV;
-	}
-	if (found > 1) {
+	if (found > 1)
 		return -ENOTUNIQ;
-	}
 
 	return result;
 }
@@ -170,18 +159,15 @@ static int read_name(const char *devices_dir, const char *entry, char *out, size
 	ssize_t length;
 	int fd;
 
-	if (snprintf(path, sizeof(path), "%s/%s/name", devices_dir, entry) >= (int)sizeof(path)) {
+	if (snprintf(path, sizeof(path), "%s/%s/name", devices_dir, entry) >= (int)sizeof(path))
 		return -ENAMETOOLONG;
-	}
 	fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (fd < 0) {
+	if (fd < 0)
 		return -errno;
-	}
 	length = read(fd, out, size - 1);
 	close(fd);
-	if (length < 0) {
+	if (length < 0)
 		return -EIO;
-	}
 	out[length] = '\0';
 	out[strcspn(out, "\n")] = '\0';
 
@@ -195,39 +181,32 @@ static int open_temperature(struct iio_accel *dev, const char *device_dir)
 	char path[IIO_ACCEL_PATH_SIZE];
 	int result = build_path(path, device_dir, "in_temp_raw");
 
-	if (result < 0) {
+	if (result < 0)
 		return result;
-	}
 	dev->temp_fd = open(path, O_RDONLY | O_CLOEXEC);
-	if (dev->temp_fd < 0) {
+	if (dev->temp_fd < 0)
 		return errno == ENOENT ? 0 : -errno;
-	}
 
 	result = build_path(path, device_dir, "in_temp_scale");
-	if (result < 0) {
+	if (result < 0)
 		return result;
-	}
 	result = read_number(path, &dev->temp_scale);
-	if (result < 0) {
+	if (result < 0)
 		return result;
-	}
-	if (!isfinite(dev->temp_scale) || dev->temp_scale <= 0) {
+	if (!isfinite(dev->temp_scale) || dev->temp_scale <= 0)
 		return -EPROTO;
-	}
 
 	dev->temp_offset = 0.0;
 	result = build_path(path, device_dir, "in_temp_offset");
-	if (result < 0) {
+	if (result < 0)
 		return result;
-	}
 	result = read_number(path, &dev->temp_offset);
 	if (result == -ENOENT) {
 		dev->temp_offset = 0.0;
 		return 0;
 	}
-	if (result < 0) {
+	if (result < 0)
 		return result;
-	}
 
 	return isfinite(dev->temp_offset) ? 0 : -EPROTO;
 }
@@ -240,36 +219,31 @@ static int read_accel(struct sensor *self, struct accel_sample *out)
 	int axis;
 	int result;
 
-	if (dev->next_ms == 0) {
+	if (dev->next_ms == 0)
 		dev->next_ms = monotonic_ms();
-	}
 	result = wait_until(dev->next_ms);
-	if (result < 0) {
+	if (result < 0)
 		return result; /* -EINTR: відлік ще не читали, нічого не втрачено */
-	}
 
 	now_ms = monotonic_ms();
 	/* Наступний момент від попереднього, а не від "зараз": затримки не накопичуються.
 	 * Якщо система відстала більше ніж на період, не наздоганяємо серією відліків підряд. */
 	dev->next_ms += dev->period_ms;
-	if (dev->next_ms < now_ms) {
+	if (dev->next_ms < now_ms)
 		dev->next_ms = now_ms + dev->period_ms;
-	}
 
 	for (axis = 0; axis < AXES; axis++) {
 		result = read_raw(dev->raw_fd[axis], &counts[axis]);
-		if (result < 0) {
+		if (result < 0)
 			return result;
-		}
 	}
 
 	if (dev->temp_fd >= 0) {
 		double raw_temperature;
 
 		result = read_raw(dev->temp_fd, &raw_temperature);
-		if (result < 0) {
+		if (result < 0)
 			return result;
-		}
 		out->has_temperature = true;
 		out->temperature_c = (raw_temperature + dev->temp_offset) * dev->temp_scale / MILLI;
 	} else {
@@ -308,9 +282,8 @@ static int build_path(char *out, const char *dir, const char *name)
 {
 	int length = snprintf(out, IIO_ACCEL_PATH_SIZE, "%s/%s", dir, name);
 
-	if (length < 0 || length >= IIO_ACCEL_PATH_SIZE) {
+	if (length < 0 || length >= IIO_ACCEL_PATH_SIZE)
 		return -EINVAL;
-	}
 
 	return 0;
 }
@@ -322,16 +295,14 @@ static int read_raw(int fd, double *value)
 	char *end;
 	ssize_t length = pread(fd, text, sizeof(text) - 1, 0);
 
-	if (length <= 0) {
+	if (length <= 0)
 		return length < 0 ? -errno : -EIO;
-	}
 	text[length] = '\0';
 
 	errno = 0;
 	*value = strtod(text, &end);
-	if (errno != 0 || end == text) {
+	if (errno != 0 || end == text)
 		return -EIO;
-	}
 
 	return 0;
 }
@@ -342,9 +313,8 @@ static int read_number(const char *path, double *value)
 	int fd = open(path, O_RDONLY | O_CLOEXEC);
 	int result;
 
-	if (fd < 0) {
+	if (fd < 0)
 		return -errno;
-	}
 	result = read_raw(fd, value);
 	close(fd);
 
@@ -360,24 +330,20 @@ static int read_scale(const char *dir, const char *family, int axis, double *sca
 
 	snprintf(name, sizeof(name), "in_%s_scale", family);
 	result = build_path(path, dir, name);
-	if (result < 0) {
+	if (result < 0)
 		return result;
-	}
 	result = read_number(path, scale);
 	if (result == -ENOENT) {
 		snprintf(name, sizeof(name), "in_%s_%s_scale", family, AXIS_NAMES[axis]);
 		result = build_path(path, dir, name);
-		if (result < 0) {
+		if (result < 0)
 			return result;
-		}
 		result = read_number(path, scale);
 	}
-	if (result < 0) {
+	if (result < 0)
 		return result;
-	}
-	if (!isfinite(*scale) || *scale <= 0) {
+	if (!isfinite(*scale) || *scale <= 0)
 		return -EPROTO;
-	}
 
 	return 0;
 }
@@ -392,9 +358,8 @@ static int wait_until(int64_t due_ms)
 	due.tv_nsec = (due_ms % MSEC_PER_SEC) * NSEC_PER_MSEC;
 
 	error = clock_nanosleep(CLOCK_MONOTONIC, TIMER_ABSTIME, &due, NULL);
-	if (error == 0) {
+	if (error == 0)
 		return 0;
-	}
 
 	return error == EINTR ? -EINTR : -error;
 }
