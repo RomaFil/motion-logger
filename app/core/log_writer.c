@@ -114,8 +114,7 @@ int log_writer_format_event(char *out, size_t size, int64_t timestamp_ms, enum m
 	return length;
 }
 
-int log_writer_format_ui(char *out, size_t size, int64_t timestamp_ms, int kind,
-			 unsigned int number)
+int log_writer_format_ui(char *out, size_t size, int64_t timestamp_ms, int kind, uint32_t number)
 {
 	int length;
 
@@ -752,7 +751,7 @@ static void rotate(struct log_writer *lw)
 {
 	char from[LOG_WRITER_PATH_SIZE + 16];
 	char to[LOG_WRITER_PATH_SIZE + 16];
-	unsigned int i;
+	uint32_t i;
 
 	sync_if_due(lw, true);
 	close(lw->fd);

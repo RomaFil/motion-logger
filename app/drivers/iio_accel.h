@@ -53,7 +53,7 @@ struct iio_accel {
  *         поза межами; -ENOENT і інші мінус errno, якщо файла нема чи його не відкрити;
  *         -EPROTO, якщо масштаб не додатне скінченне число
  */
-int iio_accel_open(struct iio_accel *dev, const char *device_dir, unsigned int rate_hz);
+int iio_accel_open(struct iio_accel *dev, const char *device_dir, uint32_t rate_hz);
 
 /** @brief Де ядро показує пристрої IIO. */
 #define IIO_ACCEL_DEVICES_DIR "/sys/bus/iio/devices"
@@ -82,6 +82,6 @@ int iio_accel_find(const char *devices_dir, const char *name, char *out, size_t 
  * T[мілі-°C] = (raw + in_temp_offset) * in_temp_scale; відсутня температура не помилка.
  * Параметри й коди помилок ті самі, що в iio_accel_open().
  */
-int iio_accel_open_gyro(struct iio_accel *dev, const char *device_dir, unsigned int rate_hz);
+int iio_accel_open_gyro(struct iio_accel *dev, const char *device_dir, uint32_t rate_hz);
 
 #endif /* IIO_ACCEL_H */

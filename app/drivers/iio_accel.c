@@ -39,7 +39,7 @@ static int build_path(char *out, const char *dir, const char *name);
 static int read_number(const char *path, double *value);
 static int read_raw(int fd, double *value);
 static int read_scale(const char *dir, const char *family, int axis, double *scale);
-static int open_family(struct iio_accel *dev, const char *device_dir, unsigned int rate_hz,
+static int open_family(struct iio_accel *dev, const char *device_dir, uint32_t rate_hz,
 		       const char *family, double multiplier, bool with_temperature);
 static int open_temperature(struct iio_accel *dev, const char *device_dir);
 static int wait_until(int64_t due_ms);
@@ -49,12 +49,12 @@ static int read_name(const char *devices_dir, const char *entry, char *out, size
 #define DEVICE_PREFIX "iio:device"
 #define NAME_TEXT_SIZE 64
 
-int iio_accel_open(struct iio_accel *dev, const char *device_dir, unsigned int rate_hz)
+int iio_accel_open(struct iio_accel *dev, const char *device_dir, uint32_t rate_hz)
 {
 	return open_family(dev, device_dir, rate_hz, "accel", 1.0 / STANDARD_GRAVITY_MS2, false);
 }
 
-int iio_accel_open_gyro(struct iio_accel *dev, const char *device_dir, unsigned int rate_hz)
+int iio_accel_open_gyro(struct iio_accel *dev, const char *device_dir, uint32_t rate_hz)
 {
 	return open_family(dev, device_dir, rate_hz, "anglvel", RAD_TO_DEG, true);
 }
@@ -63,7 +63,7 @@ int iio_accel_open_gyro(struct iio_accel *dev, const char *device_dir, unsigned 
  * Спільне відкриття: family це "accel" чи "anglvel" (частина імені файлів), multiplier переводить
  * масштаб IIO в потрібні одиниці (м/с² -> g, рад/с -> град/с).
  */
-static int open_family(struct iio_accel *dev, const char *device_dir, unsigned int rate_hz,
+static int open_family(struct iio_accel *dev, const char *device_dir, uint32_t rate_hz,
 		       const char *family, double multiplier, bool with_temperature)
 {
 	char path[IIO_ACCEL_PATH_SIZE];

@@ -87,9 +87,9 @@ static int parse_coordinate(const char *value, const char *hemisphere, char posi
 static int parse_decimal(const char *text, double *number);
 static int parse_signed_decimal(const char *text, double *number);
 static int parse_date(const char *field, struct nmea_fix *fix);
-static int parse_small_integer(const char *text, size_t max_digits, unsigned int *number);
+static int parse_small_integer(const char *text, size_t max_digits, uint32_t *number);
 static bool is_digit(char c);
-static unsigned int two_digits(const char *text);
+static uint32_t two_digits(const char *text);
 
 int nmea_parse_rmc(const char *sentence, struct nmea_fix *fix)
 {
@@ -149,7 +149,7 @@ int nmea_parse_gga(const char *sentence, struct nmea_fix *fix)
 {
 	struct sentence_fields fields;
 	struct nmea_fix result = {0};
-	unsigned int number;
+	uint32_t number;
 	int error;
 
 	if (fix == NULL)
@@ -252,9 +252,9 @@ static int split_sentence(const char *sentence, const char *type, struct sentenc
 /* Час "hhmmss" або "hhmmss.ss". Порожнє поле означає "часу ще нема". */
 static int parse_time(const char *field, struct nmea_fix *fix)
 {
-	unsigned int hour;
-	unsigned int minute;
-	unsigned int second;
+	uint32_t hour;
+	uint32_t minute;
+	uint32_t second;
 	size_t i;
 
 	if (field[0] == '\0')
@@ -391,8 +391,8 @@ static int parse_signed_decimal(const char *text, double *number)
  */
 static int parse_date(const char *field, struct nmea_fix *fix)
 {
-	unsigned int day;
-	unsigned int month;
+	uint32_t day;
+	uint32_t month;
 	size_t i;
 
 	if (field[0] == '\0')
@@ -417,13 +417,13 @@ static int parse_date(const char *field, struct nmea_fix *fix)
 }
 
 /* Ціле число з 1..max_digits цифр, без знаку й пробілів. */
-static int parse_small_integer(const char *text, size_t max_digits, unsigned int *number)
+static int parse_small_integer(const char *text, size_t max_digits, uint32_t *number)
 {
 	size_t length = 0;
-	unsigned int value = 0;
+	uint32_t value = 0;
 
 	while (is_digit(text[length])) {
-		value = value * 10 + (unsigned int)(text[length] - '0');
+		value = value * 10 + (uint32_t)(text[length] - '0');
 		length++;
 		if (length > max_digits)
 			return -EINVAL;
@@ -438,7 +438,7 @@ static int parse_small_integer(const char *text, size_t max_digits, unsigned int
 static bool is_digit(char c) { return c >= '0' && c <= '9'; }
 
 /* Число з двох цифр на початку тексту; цифри вже перевірено. */
-static unsigned int two_digits(const char *text)
+static uint32_t two_digits(const char *text)
 {
-	return (unsigned int)((text[0] - '0') * 10 + (text[1] - '0'));
+	return (uint32_t)((text[0] - '0') * 10 + (text[1] - '0'));
 }

@@ -10,6 +10,8 @@
 #ifndef UART_PORT_H
 #define UART_PORT_H
 
+#include <stdint.h>
+
 /**
  * @brief Відкриває порт на читання без блокування і виставляє швидкість.
  *
@@ -18,6 +20,6 @@
  * @return невід'ємний дескриптор при успіху; -EINVAL, якщо path NULL чи швидкість не з переліку;
  *         інакше мінус errno відкриття або налаштування порту
  */
-int uart_port_open(const char *path, unsigned int baud);
+int uart_port_open(const char *path, uint32_t baud);
 
 #endif /* UART_PORT_H */

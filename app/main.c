@@ -56,6 +56,7 @@
 #endif
 
 #include <errno.h>
+#include <inttypes.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdbool.h>
@@ -112,13 +113,13 @@ struct options {
 	const char *iio_path;	   /* основний акселерометр, або NULL */
 	const char *iio_aux_path;  /* додатковий акселерометр, або NULL */
 	const char *iio_gyro_path; /* гіроскоп (і температура) пристрою IIO, або NULL */
-	unsigned int iio_rate_hz;
+	uint32_t iio_rate_hz;
 	const char *gps_path; /* NULL, якщо --gps не задано */
-	unsigned int gps_baud;
-	const char *log_path;	 /* NULL, якщо --log не задано */
-	const char *raw_path;	 /* NULL, якщо --dump-raw не задано */
-	unsigned int log_max_mb; /* 0: без ротації */
-	unsigned int log_keep;
+	uint32_t gps_baud;
+	const char *log_path; /* NULL, якщо --log не задано */
+	const char *raw_path; /* NULL, якщо --dump-raw не задано */
+	uint32_t log_max_mb;  /* 0: без ротації */
+	uint32_t log_keep;
 	char iio_resolved[IIO_PATH_SIZE];      /* каталог для --iio, заданого іменем */
 	char iio_aux_resolved[IIO_PATH_SIZE];  /* те саме для --iio-aux */
 	char iio_gyro_resolved[IIO_PATH_SIZE]; /* те саме для --iio-gyro */
@@ -140,11 +141,10 @@ struct task {
 	const char *name; /* для повідомлень про помилки */
 	int (*run)(struct task *task);
 	struct ring_buffer *buffer;
-	int fd;			   /* дескриптор (stdin чи GPS), або -1 */
-	struct sensor *sensor;	   /* датчик (replay чи IIO), або NULL */
-	enum sample_source source; /* яким джерелом позначати записи датчика */
-	const unsigned long
-	    *line_number; /* номер рядка CSV для повідомлення про помилку, або NULL */
+	int fd;			     /* дескриптор (stdin чи GPS), або -1 */
+	struct sensor *sensor;	     /* датчик (replay чи IIO), або NULL */
+	enum sample_source source;   /* яким джерелом позначати записи датчика */
+	const uint32_t *line_number; /* номер рядка CSV для повідомлення про помилку, або NULL */
 	struct ui_controller *ui_controller;	       /* кнопка й світлодіод, або NULL */
 	struct button2_controller *button2_controller; /* друга кнопка, або NULL */
 	pthread_t thread;
@@ -160,7 +160,7 @@ static volatile sig_atomic_t shutdown_requested;
 
 static int parse_options(int argc, char **argv, struct options *options);
 static int parse_speed(const char *text, double *speed);
-static int parse_unsigned(const char *text, unsigned int *value);
+static int parse_unsigned(const char *text, uint32_t *value);
 static int resolve_iio(const char **path, char *resolved, const char *option);
 static void print_usage(const char *program);
 static void handle_stop_signal(int signal_number);
@@ -384,7 +384,7 @@ static int parse_speed(const char *text, double *speed)
 }
 
 /* Розбирає додатне ціле число (частота, швидкість порту): увесь текст, без знаку. */
-static int parse_unsigned(const char *text, unsigned int *value)
+static int parse_unsigned(const char *text, uint32_t *value)
 {
 	char *end;
 	unsigned long parsed;
@@ -395,7 +395,7 @@ static int parse_unsigned(const char *text, unsigned int *value)
 	parsed = strtoul(text, &end, 10);
 	if (errno != 0 || *end != '\0' || parsed == 0 || parsed > 4000000UL)
 		return -EINVAL;
-	*value = (unsigned int)parsed;
+	*value = (uint32_t)parsed;
 
 	return 0;
 }
@@ -672,7 +672,7 @@ static void *task_thread(void *argument)
 	task->result = task->run(task);
 	if (task->result < 0) {
 		if (task->line_number != NULL) {
-			fprintf(stderr, "motion_logger: %s line %lu: %s\n", task->name,
+			fprintf(stderr, "motion_logger: %s line %" PRIu32 ": %s\n", task->name,
 				*task->line_number, strerror(-task->result));
 		} else {
 			fprintf(stderr, "motion_logger: %s: %s\n", task->name,

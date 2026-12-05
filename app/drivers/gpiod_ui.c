@@ -17,12 +17,12 @@
 static int wait_press(struct ui_io *self, int timeout_ms);
 static int show(struct ui_io *self, enum ui_view view);
 static void close_ui(struct ui_io *self);
-static int request_button(struct gpiod_ui *ui, struct gpiod_line **target, unsigned int line,
+static int request_button(struct gpiod_ui *ui, struct gpiod_line **target, uint32_t line,
 			  bool active_high);
 static int wait_button2(struct ui_io *self, int timeout_ms, bool *active);
 static int set_overlay(struct ui_io *self, int mask);
 static int apply_mask(struct gpiod_ui *ui, int mask);
-static int request_led(struct gpiod_ui *ui, int index, unsigned int line);
+static int request_led(struct gpiod_ui *ui, int index, uint32_t line);
 static void release_all(struct gpiod_ui *ui);
 static int settle_and_read_level(struct gpiod_ui *ui, struct gpiod_line *line);
 static bool time_left(const struct timespec *deadline, struct timespec *left);
@@ -103,7 +103,7 @@ fail:
  * кнопки, що замикає на землю. Події обох фронтів: за ними драйвер бачить і натискання, і
  * відпускання, а що саме вважати натисканням, вирішує рівень лінії (див. wait_press).
  */
-static int request_button(struct gpiod_ui *ui, struct gpiod_line **target, unsigned int line,
+static int request_button(struct gpiod_ui *ui, struct gpiod_line **target, uint32_t line,
 			  bool active_high)
 {
 	int flags = active_high ? GPIOD_LINE_REQUEST_FLAG_BIAS_PULL_DOWN
@@ -119,7 +119,7 @@ static int request_button(struct gpiod_ui *ui, struct gpiod_line **target, unsig
 }
 
 /* Замовляє лінію як вихід, спочатку з нулем: світлодіод вимкнено. */
-static int request_led(struct gpiod_ui *ui, int index, unsigned int line)
+static int request_led(struct gpiod_ui *ui, int index, uint32_t line)
 {
 	ui->led[index] = gpiod_chip_get_line(ui->chip, line);
 	if (ui->led[index] == NULL)

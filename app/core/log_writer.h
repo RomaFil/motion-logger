@@ -115,7 +115,7 @@ struct log_writer_options {
 	/** Ротація: коли лог досяг стількох байтів, він стає path.1 (старі зсуваються); 0 = без. */
 	uint64_t max_bytes;
 	/** Скільки старих файлів лишати при ротації: 1..LOG_WRITER_MAX_KEEP. */
-	unsigned int keep;
+	uint32_t keep;
 	/** Писати рядок "src":"log","event":"open" після відкриття файлу. */
 	bool open_marker;
 };
@@ -129,12 +129,12 @@ struct log_writer {
 	int64_t last_gyro_ms; /**< мітка часу останнього записаного рядка gyro */
 	bool gyro_seen;	      /**< чи писали вже рядок gyro */
 	bool aux_seen;	      /**< чи писали вже рядок accel2 */
-	unsigned int marks;   /**< скільки позначок записано (порядковий номер наступної) */
+	uint32_t marks;	      /**< скільки позначок записано (порядковий номер наступної) */
 	int fd;
 	int raw_fd; /**< файл сирих відліків, або -1 */
 	char path[LOG_WRITER_PATH_SIZE];
 	uint64_t max_bytes;
-	unsigned int keep;
+	uint32_t keep;
 	bool open_marker;
 	uint64_t size;	      /**< поточний розмір лог-файлу */
 	bool dirty;	      /**< чи є записане після останнього fdatasync */
@@ -192,8 +192,7 @@ int log_writer_format_impact(char *out, size_t size, int64_t timestamp_ms,
  * @return довжина рядка без завершального нуля; -EINVAL, якщо out NULL чи kind невідомий;
  *         -ENOSPC, якщо рядок не влізає в size
  */
-int log_writer_format_ui(char *out, size_t size, int64_t timestamp_ms, int kind,
-			 unsigned int number);
+int log_writer_format_ui(char *out, size_t size, int64_t timestamp_ms, int kind, uint32_t number);
 
 /**
  * @brief Складає рядок-підсумок секунди основного акселерометра.

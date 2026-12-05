@@ -35,6 +35,7 @@
 
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 /** @brief Скільки мілісекунд після події чекати, поки контакт заспокоїться, перед читанням рівня.
  */
@@ -50,15 +51,15 @@
 
 /** @brief Опис підключення. */
 struct gpiod_ui_config {
-	const char *chip;	   /**< ім'я чи шлях: "gpiochip0", "/dev/gpiochip0" */
-	bool use_button;	   /**< чи є кнопка */
-	unsigned int button_line;  /**< номер лінії кнопки */
-	bool use_button2;	   /**< чи є друга кнопка (потребує use_button) */
-	unsigned int button2_line; /**< номер лінії другої кнопки */
-	unsigned int before_line;  /**< світлодіод 1: до руху */
-	unsigned int moving_line;  /**< світлодіод 2: рух */
-	unsigned int after_line;   /**< світлодіод 3: після зупинки */
-	bool button_active_high;   /**< true: натисканню відповідає зростання напруги */
+	const char *chip;	 /**< ім'я чи шлях: "gpiochip0", "/dev/gpiochip0" */
+	bool use_button;	 /**< чи є кнопка */
+	uint32_t button_line;	 /**< номер лінії кнопки */
+	bool use_button2;	 /**< чи є друга кнопка (потребує use_button) */
+	uint32_t button2_line;	 /**< номер лінії другої кнопки */
+	uint32_t before_line;	 /**< світлодіод 1: до руху */
+	uint32_t moving_line;	 /**< світлодіод 2: рух */
+	uint32_t after_line;	 /**< світлодіод 3: після зупинки */
+	bool button_active_high; /**< true: натисканню відповідає зростання напруги */
 };
 
 /** @brief Структуру, що описує дефолтні лінії нашої плати, для мікросхеми chip. */
