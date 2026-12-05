@@ -1,0 +1,9 @@
+# Коміти, що змінюють лише оформлення. git config blame.ignoreRevsFile .git-blame-ignore-revs
+# style: прибрати дужки навколо одиночних операторів (kernel style)
+0f9919e6d949bb09f3d6c50c61ee295f3fd72996
+# style: порядок #include: власний заголовок, проєктні, системні
+fafe22f324b95d8df5af5ea2f442d7ddf9bfaefb
+# style: правила ядра для функцій і коментарів, зауваження checkpatch
+1162d40a3985c423661a9795e1266fb4394b71ff
+# style: рядки Python-скриптів не довші за 99 символів (PEP 8)
+845d7383539a4e17c2e27905bafd1597742844c7

@@ -1,0 +1,39 @@
+# Базові правила для редактора; форматування C задає .clang-format.
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{c,h,sh,dts,mk,in}]
+indent_style = tab
+indent_size = 8
+
+[Makefile]
+indent_style = tab
+indent_size = 8
+
+[board/motion_logger/rootfs_overlay/etc/init.d/*]
+indent_style = tab
+indent_size = 8
+
+[*.py]
+indent_style = space
+indent_size = 4
+max_line_length = 99
+
+[*.{yml,yaml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
+
+# Дані й чужі патчі лишаються байт у байт (NMEA від модуля має CRLF).
+[*.{nmea,csv,patch}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

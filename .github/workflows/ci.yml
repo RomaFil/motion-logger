@@ -1,0 +1,45 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  format:
+    # Окрема швидка перевірка стилю з тією самою версією форматера, що й локально.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: pipx install clang-format==23.1.1
+      - run: clang-format --version
+      - run: make -C app format-check
+
+  build-test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libgpiod-dev
+      - name: Build with GPIO (libgpiod)
+        run: make -C app GPIOD=1 CFLAGS="-O2 -Werror" all analyze
+      - name: Tests
+        run: |
+          make -C app clean
+          make -C app test check-samples check-replay check-sources
+      - name: Checks of board files
+        run: |
+          sh board/motion_logger/tests/check_init_script.sh
+          sh board/motion_logger/tests/check_overlay.sh
+          sh board/motion_logger/tests/check_wireguard.sh
+
+  analyze:
+    # Статичний аналіз і санітайзери.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libgpiod-dev
+      - name: gcc -fanalyzer
+        run: make -C app GPIOD=1 CFLAGS="-O1 -fanalyzer -Werror" all
+      - name: ThreadSanitizer
+        run: make -C app clean && make -C app test-tsan
+      - name: AddressSanitizer and UBSan
+        run: make -C app clean && make -C app SANITIZE=address,undefined test
