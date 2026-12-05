@@ -12,11 +12,12 @@
 
 | Шлях | Що там |
 |---|---|
-| `app/` | код застосунку і його `Makefile`: `core/` (буфер, фільтр, лог; без заліза), `interfaces/` (`sensor.h`: «дай відлік»), `drivers/` (звідки беруться відліки: поки програвач CSV), `main.c` (єдине місце, що з'єднує ядро з драйвером), `tests/` |
+| `app/` | код застосунку і його `Makefile`: `core/` (буфер, фільтр, лог, розбір NMEA; без заліза), `interfaces/` (`sensor.h`, `ui_io.h`), `drivers/` (IIO, послідовний порт, GPIO через libgpiod, програвач CSV), `main.c` (єдине місце, що з'єднує ядро з драйверами), `tests/` |
 | `package/motion_logger/` | рецепт Buildroot для застосунку |
 | `configs/` | defconfig образу: `motion_logger_defconfig` (`savedefconfig` від `raspberrypi5_defconfig` + наші зміни) |
 | `board/motion_logger/` | файли плати: `rootfs_overlay/` (скрипт автозапуску), фрагменти ядра й BusyBox, DTS |
-| `docs/` | документація, boot-логи (`docs/bootlogs/`) |
+| `docs/` | `build.md` (збірка образу), `flash.md`, `design-doc.md`, `dts-overlay.md`, `questions.md` та інші; boot-логи в `docs/bootlogs/` |
+| `CONTRIBUTING.md`, `.clang-format`, `.editorconfig`, `.github/workflows/ci.yml` | стиль коду, перевірки перед комітом і в CI |
 | `external.desc`, `external.mk`, `Config.in` | опис external-дерева (ім'я `MOTION_LOGGER`) |
 
 ## Збірка застосунку окремо (для розробки)
@@ -39,14 +40,20 @@
 
 ## Збірка образу
 
-Потрібен Buildroot **2026.08** (окремий каталог, лише upstream):
+Повна інструкція (пакети, місце, час, WSL): **[docs/build.md](docs/build.md)**. Коротко, Buildroot **2026.08** скрипт клонує сам:
+
+    git clone https://github.com/RomaFil/motion-logger.git
+    cd motion-logger
+    scripts/build.sh build
+
+Те саме без скрипта:
 
     git clone --branch 2026.08 https://gitlab.com/buildroot.org/buildroot.git
     cd buildroot
     make O=../build-pi5 BR2_EXTERNAL=/шлях/до/цього/репозиторію motion_logger_defconfig
     cd ../build-pi5 && make
 
-Те саме обгорткою `scripts/build.sh config|build|app|info` (змінні `BUILDROOT_DIR`, `BUILD_DIR`, `JOBS`,
+Команди обгортки: `scripts/build.sh config|build|app|info` (змінні `BUILDROOT_DIR`, `BUILD_DIR`, `JOBS`,
 `LOW_PRIORITY=1` для збірки під `nice 19`):
 
     BUILDROOT_DIR=../buildroot BUILD_DIR=../build-pi5 scripts/build.sh build
@@ -83,7 +90,7 @@
 | GY-291 (ADXL345) | SPI0, CE0 | 19 (GPIO10 MOSI), 21 (GPIO9 MISO), 23 (GPIO11 SCLK), 24 (GPIO8 CE0) | SDA, SDO, SCL, CS |
 | NEO-6M (HW-623) | UART2 | 7 (GPIO4 TX), 29 (GPIO5 RX) | RXD, TXD (навхрест) |
 | Кнопки | GPIO | 11 (GPIO17), 33 (GPIO13) | S |
-| Світлодіоди R / G / B | GPIO | 13 (GPIO27), 15 (GPIO22), 31 (GPIO6) | через резистор 220 / 100 / 100 Ом |
+| Світлодіоди 1 / 2 / 3 | GPIO | 13 (GPIO27), 15 (GPIO22), 31 (GPIO6) | через резистор 220 / 100 / 100 Ом |
 | Налагоджувальний UART `DBG1` | UART0 | 8 (GPIO14 TX), 10 (GPIO15 RX) | **не використовується**: на цій Pi пін 10 (GPIO15, RX) замкнений на землю (≈ 7 Ом), `/dev/ttyAMA0` в образі нема; консоль на JST (нижче) |
 
 ## Підключення до плати і перевірка
@@ -278,26 +285,10 @@ SW1 і SW2 спад при натисканні, зростання при ві�
 
 ## Статус
 
-Перевірено на платі (Raspberry Pi 5, власний образ Buildroot 2026.08, лише Wi-Fi): автозапуск і лог з трьох
-джерел (кроки 5.2, 5.5, 5.6, тег `m6`), події руху з гістерезисом на записі «стою, іду, стою» (крок 5.3), кнопка
-паузи й світлодіоди етапів (крок 5.4), U-Boot між прошивкою й ядром (крок 4.7), банер U-Boot на консолі JST
-(05.11.2026, образ `3ed1ef6`). Документація в `docs/`:
-`design-doc.md`, `dts-overlay.md`, `uboot.md`, `wifi.md`, `wireguard.md`, `flash.md`, `test-protocol-2026-11-01.md`, `questions.md`.
-Гілка `claude/zealous-noether-yfvwss` зливає `feature/uboot-wifi`, `feature/telemetry` і `feature/ui-gpio` і додає
-розділ `/data` з ротацією й `fdatasync` логу, наглядача в `S99motion_logger`, watchdog, NTP, SSH-ключі з розділу
-boot, стійкість до збоїв датчика й GPS-порту, рядок відкриття логу, `--iio` за іменем. На платі (05.11.2026, образ
-`3ed1ef6`) перевірено все це, а також `IMPACT`, `FREE_FALL`, гіроскоп з температурою й ротацію 50 МБ; образ
-`52a63cb` (лише коментарі за правилом ментора про DTS) перевірено без плати. **Не перевірено на платі:** GPS-поля
-`utc`, `alt_m`, `course_deg`, `hdop` (модуль без фіксації), `--log-keep 3`, підбір порогів `IMPACT`/`FREE_FALL`
-за справжніми записами, 4 ядра на 100 % (Pi вимикається, ймовірно блок 15 Вт). Не злито в `main`: усі гілки цієї лінії.
+`main` містить усе: три джерела даних, фільтр руху, кнопки SW1 і SW2, світлодіоди, U-Boot, Wi-Fi, WireGuard, запуск програми від користувача `motionlog`. Тег релізу `m7`.
 
-Гілка `feature/non-root-user` (від `feature/wireguard`): програма від `motionlog`, а не від root (розділ «Користувач і
-права» вище). Образ зібрано на VPS і перевірено без плати проти `8ee70d5` (розмітка, ядро, DTB, застосунок і решта
-скриптів збігаються, відрізняються `passwd`, `group`, `shadow`, `S99motion_logger`, `etc/default/motion_logger`). Цей образ
-окремо на платі не запускали; запуск від `motionlog` перевірено на платі з наступним образом (нижче).
+**Перевірено на платі** (Raspberry Pi 5, власний образ Buildroot 2026.08): автозапуск і лог з трьох джерел, події руху з гістерезисом на записі «стою, іду, стою», кнопка паузи й світлодіоди, U-Boot з банером на консолі JST, `IMPACT`, `FREE_FALL`, гіроскоп, ротація логу (01–05.11.2026); запуск від `motionlog`, права на вузли й `/data`, перезапуск і `kill -9`, `MARK` і `SHUTDOWN` від SW2 (02.12.2026, образ `nonroot-sw2-df28cc2`).
 
-Гілка `feature/non-root-sw2` (від `feature/non-root-user`) додає до цього кнопку SW2 (коміт `33cacdc` з
-`feature/dashboard`, перенесено `cherry-pick -x`): програма від `motionlog`, довге натискання SW2 вимикає плату. Образ
-зібрано, перевірено без плати і **02.12.2026 на платі**: програма від `motionlog`, права на вузли й `/data`, перезапуск і
-`kill -9`, дашборд, `MOTION_LOGGER_RUN_AS=root` і назад, перезавантаження, `MARK` і `SHUTDOWN` від SW2 (деталі й межі
-перевірки в `CHANGELOG.md`).
+**Перевірено без плати** (05.12.2026): зміни стилю коду й назв (тести, ThreadSanitizer, ASan/UBSan, `gcc -fanalyzer`), опис UART2 у власному overlay (злите дерево пристроїв збігається з попереднім).
+
+**Не перевірено на платі:** код після 05.12.2026; GPS-поля `utc`, `alt_m`, `course_deg`, `hdop` (модуль без фіксації); `--log-keep 3` повним колом; пороги `IMPACT` і `FREE_FALL` за справжніми записами; 4 ядра на 100 % (Pi вимикається, ймовірно блок 15 Вт).

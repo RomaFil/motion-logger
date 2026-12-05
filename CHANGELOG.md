@@ -9,6 +9,13 @@
 `f57d4e0`→`6817442`, `958b7f3`→`27f462b`, `48dd52c`→`4913d5a`, `fb0434e`→`0f2ec05`, `df28cc2`→`3d4b390`,
 `b0839be`→`3d161e2`, `8eb8868`→`0b40c8b`. Вміст образів від цієї заміни не залежить: файл-приклад у них не входить.
 
+## 05.12.2026
+
+- **Реліз `m7`: усі гілки лінії зведені в `main`.** Образ із цього коміту на платі ще не запускався; останній перевірений на платі образ `nonroot-sw2-df28cc2` (02.12.2026).
+- **DTS:** UART2 для GPS описано у власному overlay (`fragment@3`), `dtoverlay=uart2-pi5` з `config.txt` і копіювання `uart2-pi5.dtbo` з `post-image.sh` прибрано. Злите дерево пристроїв (fdtoverlay поверх `bcm2712d0-rpi-5-b.dtb`) збігається з попереднім, крім службової мітки в `__symbols__`.
+- **Збірка:** `docs/build.md`; `scripts/build.sh` сам клонує Buildroot 2026.08.
+- **Стиль коду:** Linux kernel style (дужки, порядок `#include`, типи `stdint.h`, назви функцій з дієслова й без цифр: `button2_controller` тепер `second_button_controller`), іменовані константи; `CONTRIBUTING.md`, `.editorconfig`, `.git-blame-ignore-revs`, CI (`format-check`, збірка, тести, `-fanalyzer`, санітайзери). Поведінка програми не змінена; єдине: збірка без `GPIOD=1` на `--ui-gpio` повертає `ENOTSUP` замість `ENOSYS`.
+
 ## 02.12.2026
 
 - **Образ із користувачем `motionlog` і кнопкою SW2 разом.** Гілка `feature/non-root-sw2` від `feature/non-root-user`
