@@ -46,7 +46,7 @@
        cat /sys/bus/iio/devices/iio:device*/name   # mpu6050, adxl345
        tail -n 3 /data/motion.jsonl            # рядок log, далі accel, accel2, gps, лог росте
 
-   Лог лежить на розділі `/data` (ext4 на картці) і переживає вимкнення живлення. Повернути запуск від root без перезбирання образу: у `/etc/default/motion_logger` рядок `MOTION_LOGGER_RUN_AS=root`, потім `/etc/init.d/S99motion_logger restart` (докладніше в `README.md`, «Користувач і права»).
+   Лог лежить на розділі `/data` (ext4 на картці) і переживає вимкнення живлення. Повернути запуск від root без перезбирання образу: у `/etc/default/motion_logger` рядок `MOTION_LOGGER_RUN_AS=root`, потім `/etc/init.d/S99motion_logger restart` (докладніше в `details.md`, «Користувач і права»).
 
 ## 5. Консоль на UART (кабель JST-SH до роз'єму JST Pi 5, `ttyAMA10`)
 
