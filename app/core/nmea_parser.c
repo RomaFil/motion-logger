@@ -33,6 +33,10 @@
 
 #define MAX_COURSE_DEGREES 360.0
 #define DATE_LENGTH 6 /* ddmmyy */
+/* Час hhmmss[.sss]: скільки там цифр і де починаються хвилини й секунди. */
+#define TIME_DIGITS 6
+#define TIME_MINUTE_OFFSET 2
+#define TIME_SECOND_OFFSET 4
 #define MAX_DAY 31
 #define MONTHS_PER_YEAR 12
 #define YEAR_BASE 2000
@@ -260,21 +264,21 @@ static int parse_time(const char *field, struct nmea_fix *fix)
 	if (field[0] == '\0')
 		return 0;
 
-	for (i = 0; i < 6; i++)
+	for (i = 0; i < TIME_DIGITS; i++)
 		if (!is_digit(field[i]))
 			return -EINVAL;
-	if (field[6] != '\0') {
+	if (field[TIME_DIGITS] != '\0') {
 		/* Після шести цифр може йти лише частка секунди: крапка й принаймні одна цифра. */
-		if (field[6] != '.' || !is_digit(field[7]))
+		if (field[TIME_DIGITS] != '.' || !is_digit(field[TIME_DIGITS + 1]))
 			return -EINVAL;
-		for (i = 7; field[i] != '\0'; i++)
+		for (i = TIME_DIGITS + 1; field[i] != '\0'; i++)
 			if (!is_digit(field[i]))
 				return -EINVAL;
 	}
 
 	hour = parse_two_digits(field);
-	minute = parse_two_digits(field + 2);
-	second = parse_two_digits(field + 4);
+	minute = parse_two_digits(field + TIME_MINUTE_OFFSET);
+	second = parse_two_digits(field + TIME_SECOND_OFFSET);
 	if (hour >= HOURS_PER_DAY || minute >= MINUTES_PER_HOUR || second > MAX_SECOND_VALUE)
 		return -EINVAL;
 

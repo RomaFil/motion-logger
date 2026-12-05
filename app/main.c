@@ -96,6 +96,8 @@
 #define REALTIME_SPEED 1.0
 #define DEFAULT_IIO_RATE_HZ 100
 #define DEFAULT_GPS_BAUD 9600
+/* Найбільше число в опції командного рядка: найшвидший стандартний baud (4 Мбод). */
+#define MAX_OPTION_NUMBER 4000000UL
 #define DEFAULT_LOG_KEEP 5
 #define MAX_LOG_MB 100000
 #define BYTES_PER_MB (1024ULL * 1024ULL)
@@ -394,7 +396,7 @@ static int parse_unsigned(const char *text, uint32_t *value)
 		return -EINVAL;
 	errno = 0;
 	parsed = strtoul(text, &end, 10);
-	if (errno != 0 || *end != '\0' || parsed == 0 || parsed > 4000000UL)
+	if (errno != 0 || *end != '\0' || parsed == 0 || parsed > MAX_OPTION_NUMBER)
 		return -EINVAL;
 	*value = (uint32_t)parsed;
 

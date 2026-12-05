@@ -47,6 +47,12 @@
 /* /proc/sys/kernel/random/boot_id: 36 символів UUID і '\n'. */
 #define BOOT_ID_PATH "/proc/sys/kernel/random/boot_id"
 #define BOOT_ID_LENGTH 36
+/* Кількість супутників або "null" разом із завершальним нулем. */
+#define SATS_TEXT_SIZE 16
+/* Найдовший суфікс файлу після ротації: ".99" і завершальний нуль. */
+#define ROTATE_SUFFIX_SIZE 4
+/* Запас у буфері імені: будь-який uint32_t після крапки (щоб gcc бачив, що не обріже). */
+#define ROTATE_NAME_RESERVE 16
 #define MSEC_PER_SEC 1000
 
 /* Перший рядок файлу сирих відліків: коментар, accel_csv його пропускає. */
@@ -235,7 +241,7 @@ int log_writer_format_gyro(char *out, size_t size, const struct sample *sample)
 
 int log_writer_format_gps(char *out, size_t size, const struct sample *sample)
 {
-	char sats[16];
+	char sats[SATS_TEXT_SIZE];
 	size_t used;
 	int length;
 
@@ -313,7 +319,7 @@ int log_writer_format_gps(char *out, size_t size, const struct sample *sample)
 int log_writer_format_open(char *out, size_t size, int64_t timestamp_ms, const char *boot_id,
 			   int64_t unix_ms)
 {
-	char quoted[BOOT_ID_LENGTH + 3];
+	char quoted[BOOT_ID_LENGTH + sizeof("\"\"")];
 	int length;
 
 	if (out == NULL || (boot_id != NULL && !is_valid_boot_id(boot_id)))
@@ -349,8 +355,7 @@ int log_writer_start_with(struct log_writer *lw, struct ring_buffer *rb, const c
 	    (options->keep < 1 || options->keep > LOG_WRITER_MAX_KEEP)) {
 		return -EINVAL;
 	}
-	/* Запас на суфікс ".99" ротації. */
-	if (strlen(path) + 4 >= sizeof(lw->path))
+	if (strlen(path) + ROTATE_SUFFIX_SIZE >= sizeof(lw->path))
 		return -ENAMETOOLONG;
 
 	error = init_detector(lw);
@@ -753,8 +758,8 @@ static int open_log(struct log_writer *lw)
  */
 static void rotate(struct log_writer *lw)
 {
-	char from[LOG_WRITER_PATH_SIZE + 16];
-	char to[LOG_WRITER_PATH_SIZE + 16];
+	char from[LOG_WRITER_PATH_SIZE + ROTATE_NAME_RESERVE];
+	char to[LOG_WRITER_PATH_SIZE + ROTATE_NAME_RESERVE];
 	uint32_t i;
 
 	sync_if_due(lw, true);
