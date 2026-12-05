@@ -9,7 +9,7 @@ jobs:
     # Окрема швидка перевірка стилю з тією самою версією форматера, що й локально.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: pipx install clang-format==23.1.1
       - run: clang-format --version
       - run: make -C app format-check
@@ -17,7 +17,7 @@ jobs:
   build-test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y libgpiod-dev
       - name: Build with GPIO (libgpiod)
         run: make -C app GPIOD=1 CFLAGS="-O2 -Werror" all analyze
@@ -35,7 +35,7 @@ jobs:
     # Статичний аналіз і санітайзери.
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: sudo apt-get update && sudo apt-get install -y libgpiod-dev
       - name: gcc -fanalyzer
         run: make -C app GPIOD=1 CFLAGS="-O1 -fanalyzer -Werror" all
