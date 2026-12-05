@@ -7,7 +7,8 @@
 #   scripts/build.sh info     розмір і SHA-256 готового образу
 #
 # Змінні середовища (усі необов'язкові):
-#   BUILDROOT_DIR  каталог Buildroot 2026.08, лише upstream (за замовчуванням ../buildroot)
+#   BUILDROOT_DIR  каталог Buildroot 2026.08, лише upstream (за замовчуванням ../buildroot;
+#                  якщо його нема, скрипт клонує сам)
 #   BUILD_DIR      каталог збірки O= (за замовчуванням ../build-pi5)
 #   JOBS           кількість паралельних завдань make (за замовчуванням 2)
 #   LOW_PRIORITY   1: запускати збірку під nice 19 (спільна машина, наприклад VPS)
@@ -22,16 +23,18 @@ REPO=$(cd "$(dirname "$0")/.." && pwd)
 BUILDROOT_DIR=$(realpath -m "${BUILDROOT_DIR:-${REPO}/../buildroot}")
 BUILD_DIR=$(realpath -m "${BUILD_DIR:-${REPO}/../build-pi5}")
 JOBS="${JOBS:-2}"
+BUILDROOT_VERSION=2026.08
+BUILDROOT_URL=https://gitlab.com/buildroot.org/buildroot.git
 
 usage() {
-	sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
+	sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
 	exit 1
 }
 
 config() {
 	if [ ! -f "${BUILDROOT_DIR}/Makefile" ]; then
-		echo "build.sh: нема Buildroot у ${BUILDROOT_DIR} (git clone --branch 2026.08 https://gitlab.com/buildroot.org/buildroot.git)" >&2
-		exit 1
+		echo "build.sh: клоную Buildroot ${BUILDROOT_VERSION} у ${BUILDROOT_DIR}"
+		git clone --depth 1 --branch "${BUILDROOT_VERSION}" "${BUILDROOT_URL}" "${BUILDROOT_DIR}"
 	fi
 	make -C "${BUILDROOT_DIR}" O="${BUILD_DIR}" BR2_EXTERNAL="${REPO}" motion_logger_defconfig
 }
