@@ -11,7 +11,8 @@
 
 ## 05.12.2026
 
-- **Реліз `m7`: усі гілки лінії зведені в `main`.** Образ із цього коміту на платі ще не запускався; останній перевірений на платі образ `nonroot-sw2-df28cc2` (02.12.2026).
+- **Реліз `m7`: усі гілки лінії зведені в `main`.** Чиста збірка з `aa53bbc` (≈ 1,5 год): `sdcard.img` 1 233 125 888 Б, SHA-256 `2791dc57e69d3aada725fcf071cc08d5bd77f4bbe6677732511ee082e765938d` (без `wifi.txt`; інша збірка дасть іншу суму). Коміти після `aa53bbc` змінюють лише документацію і CI.
+- **Перевірено на платі 05.12.2026** (цей образ): автозапуск від `motionlog`, обидва акселерометри 100 Гц, гіроскоп, GPS-порт із нашого overlay, `MOVE_START`/`MOVE_STOP`, три `IMPACT` (2,7–3,1 g), пауза SW1, `MARK`, `SHUTDOWN` і старт після нього, перезавантаження, Wi-Fi, WireGuard (приватний ключ імпортовано й видалено з картки). Не перевірялись: `FREE_FALL`, `kill -9`, ротація логу, консоль U-Boot.
 - **DTS:** UART2 для GPS описано у власному overlay (`fragment@3`), `dtoverlay=uart2-pi5` з `config.txt` і копіювання `uart2-pi5.dtbo` з `post-image.sh` прибрано. Злите дерево пристроїв (fdtoverlay поверх `bcm2712d0-rpi-5-b.dtb`) збігається з попереднім, крім службової мітки в `__symbols__`.
 - **Збірка:** `docs/build.md`; `scripts/build.sh` сам клонує Buildroot 2026.08.
 - **Стиль коду:** Linux kernel style (дужки, порядок `#include`, типи `stdint.h`, назви функцій з дієслова й без цифр: `button2_controller` тепер `second_button_controller`), іменовані константи; `CONTRIBUTING.md`, `.editorconfig`, `.git-blame-ignore-revs`, CI (`format-check`, збірка, тести, `-fanalyzer`, санітайзери). Поведінка програми не змінена; єдине: збірка без `GPIOD=1` на `--ui-gpio` повертає `ENOTSUP` замість `ENOSYS`.
