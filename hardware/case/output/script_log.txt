@@ -1,0 +1,26 @@
+units=mm
+H=11.0 zpt=-12.50 dz=-13.81 pi_bot=-13.78 floor top=-16.78 bottom=-19.78
+soft_blank bottom: loop edges 8
+lintel over USB 6.5 mm, over Ethernet 9.4 mm
+UART opening between HDMI windows: x 31.0..34.0 mm, merged opening x 20.2..44.8 mm
+wall vents: 31
+lid screws M3: length 18.1..39.4 mm (head 19.6, nut top 6.0, base bottom -19.8); nut OD 7.0, walls 1.00 / 1.57 mm
+soft_blank top: loop edges 8
+lid hexes: 8
+imported pi 1
+rounded ends ok: ['bottom', 'top']
+volume base 46.96 cm3, lid 54.75 cm3
+occ Plate_Motion_Logger:1 world mm x -19.8..65.2 y -0.8..60.0 z -1.5..0.0 children=0
+occ Case_Base:1 world mm x -28.8..96.6 y -10.2..68.8 z -19.8..13.0 children=0
+occ Case_Lid:1 world mm x -28.8..96.6 y -10.2..68.8 z 11.2..27.5 children=0
+occ Pi5_proxy:1 world mm x -0.0..88.1 y -1.7..56.0 z -15.3..3.7 children=50
+occ Case_Lid_for_print:1 world mm x 0.0..0.0 y 0.0..0.0 z 0.0..0.0 children=0
+interferences total 86, with case: 0
+step ok
+Case_Base_print.stl ok
+Case_Lid_print_flipped.stl ok
+image case_isometric.png
+image case_isometric_back.png
+image lid_top_view.png
+image base_top_view.png
+DONE
