@@ -14,5 +14,6 @@ Engineering points:
 - BusyBox init script `S99motion_logger` (start/stop/restart/status) with settings in `/etc/default`, checked by a script that runs without the board;
 - Linux kernel coding style enforced by `clang-format` in CI (see `CONTRIBUTING.md`);
 - build instructions (`docs/build.md`), boot logs, a design doc and a changelog are in the repo.
+- the expansion board (Altium project, fabrication files) and the 3D-printable case (STL, STEP, Fusion script) are in [`hardware/`](hardware/README.md) (Ukrainian).
 
 Stack: C, Buildroot 2026.08, BR2_EXTERNAL, BusyBox, Linux IIO, libgpiod, device tree, Make, Raspberry Pi 5.
