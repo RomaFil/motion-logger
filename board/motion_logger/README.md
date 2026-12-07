@@ -7,8 +7,8 @@
 - `dts/`: DTS-overlay для датчиків (крок 4.6).
 
 ## Образ: що додано до стокового raspberrypi5_defconfig
-- `config.txt`, `cmdline.txt`: `enable_uart=1`, `enable_rp1_uart=1` (лог прошивки на GPIO14). UART0 (GPIO14/15, `DBG1`) у device tree
-  вимкнений (`status = "disabled"`), тому `/dev/ttyAMA0` у цьому образі нема.
+- `config.txt`, `cmdline.txt`: `enable_uart=1`, `enable_rp1_uart=1` (лог прошивки на GPIO14). UART0 (GPIO14/15, `DBG1`) консоллю
+  не є; на платі 02.12.2026 вузол `/dev/ttyAMA0` є, і туди `S99motion_logger` пише вивід програми.
 - `cmdline.txt`: `console=tty1 console=ttyAMA10,115200`. Коментарів у цьому файлі писати не можна, тому пояснення тут:
   `tty1` лишено від стокового образу (HDMI-консоль, якщо під'єднано дисплей), `ttyAMA10` це debug UART на JST-роз'ємі
   (повідомлення ядра), узгоджений із `BR2_TARGET_GENERIC_GETTY_PORT`.

@@ -26,9 +26,9 @@ DAEMON=/usr/bin/$NAME
 PIDFILE=/var/run/$NAME.pid
 CHILD_PIDFILE=/var/run/$NAME.child.pid
 LOGFILE=/var/log/$NAME.log
-# Порт DBG1 (GPIO14/15, ttyAMA0): вивід іде туди, лише якщо такий пристрій є й доступний на запис. У цьому
-# образі UART0 у device tree вимкнений, /dev/ttyAMA0 нема (і на нашій Pi RX DBG1 замкнений на землю), тож вивід
-# завжди в LOGFILE. Консоль входу на JST (ttyAMA10): туди не пишемо, щоб не змішувати з getty.
+# Порт DBG1 (GPIO14/15, ttyAMA0): вивід іде туди, лише якщо такий пристрій є й доступний на запис, інакше в
+# LOGFILE. На платі 02.12.2026 /dev/ttyAMA0 є, тож вивід іде туди (консоллю входу DBG1 не є: на нашій Pi його
+# RX замкнений на землю). Консоль входу на JST (ttyAMA10): туди не пишемо, щоб не змішувати з getty.
 DEBUG_TTY=/dev/ttyAMA0
 # Скільки секунд чекати завершення після SIGTERM, перш ніж вбити процес через SIGKILL.
 STOP_TIMEOUT=5
